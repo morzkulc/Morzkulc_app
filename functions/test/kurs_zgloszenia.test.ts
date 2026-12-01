@@ -465,16 +465,20 @@ describe("taski: przeniesienie i rezygnacja", () => {
     const nb = (s: string) => s.replace(/\u00a0/g, " ");
 
     const a = nb(buildApplicantMail(young, cfg).text);
-    expect(a).toContain("pełnej ceny kursu (2050 zł — cena dla osób do 26 roku życia)");
+    expect(a).toContain("Cena kursu: 2050 zł (cena dla osób do 26 roku życia)");
+    expect(a).toContain("950 zł zadatek — opłać teraz");
+    expect(a).toContain("1100 zł 2. transza — opłać do 1 maja 2027");
     const z = nb(buildPaymentMail(young, cfg, "zadatek", false).text);
-    expect(z).toContain("Cena kursu dla Ciebie: 2050 zł (cena dla osób do 26 roku życia).");
-    expect(z).toContain("Pozostało do zapłaty: 1100 zł");
+    expect(z).toContain("Cena kursu dla Ciebie: 2050 zł (cena dla osób do 26 roku życia)");
+    expect(z).toContain("950 zł zadatek — wpłacony");
+    expect(z).toContain("1100 zł 2. transza — opłać do 1 maja 2027");
     expect(nb(buildPaymentMail(young, cfg, "oplacony", false).text)).toContain("(2050 zł — cena dla osób do 26 roku życia)");
 
     const b = nb(buildApplicantMail(old, cfg).text);
-    expect(b).toContain("pełnej ceny kursu (2600 zł)");
+    expect(b).toContain("Cena kursu: 2600 zł");
+    expect(b).toContain("1650 zł 2. transza — opłać do 1 maja 2027");
     expect(b).not.toContain("roku życia");
-    expect(nb(buildPaymentMail(old, cfg, "zadatek", false).text)).toContain("Pozostało do zapłaty: 1650 zł");
+    expect(nb(buildPaymentMail(old, cfg, "zadatek", false).text)).toContain("1650 zł 2. transza — opłać do 1 maja 2027");
   });
 
   it("mail zgłoszeniowy: do zgłaszającego i kontaktu kursu, tylko raz", async () => {

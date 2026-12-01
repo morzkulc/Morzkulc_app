@@ -191,7 +191,12 @@ function renderDone(z) {
     el.hidden = !p.cena;
   });
   $(".js-cena").textContent = pln(p.cena) + (p.ulga ? ` (${p.ulga})` : "");
-  $(".js-doplata").textContent = p.terminDoplaty ? ` — pozostałą kwotę wpłać do ${datePL(p.terminDoplaty)}` : "";
+  // Raty: zadatek teraz + 2. transza do terminu dopłaty (kwota = cena dla tej osoby − zadatek).
+  const reszta = p.cena != null && p.zadatek != null ? p.cena - p.zadatek : null;
+  const zadatekPaid = z.status === "zadatek";
+  $(".js-rata1").textContent = p.zadatek != null ? `${pln(p.zadatek)} zadatek — ${zadatekPaid ? "wpłacony" : "opłać teraz"}` : "";
+  $(".js-rata2").textContent = reszta && reszta > 0 ?
+    `${pln(reszta)} 2. transza — opłać${p.terminDoplaty ? ` do ${datePL(p.terminDoplaty)}` : ""}` : "";
   $$(".z-copy").forEach((b) => {
     b.onclick = () => {
       const t = b.dataset.copy === "konto" ? (p.konto || "").replace(/\s/g, "") : p.tytul;

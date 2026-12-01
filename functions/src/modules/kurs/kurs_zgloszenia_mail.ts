@@ -84,19 +84,26 @@ export function buildApplicantMail(z: any, cfg: KursSignupConfig): {subject: str
   const p = przelewInfo(cfg, z);
   const harmonogram = Array.isArray(cfg.kurs.harmonogram) ? cfg.kurs.harmonogram : [];
   const baseny = basenyLine(cfg, harmonogram);
-  const cenaTxt = p.cena ? `${pln(p.cena)}${p.ulga ? ` — ${p.ulga}` : ""}` : "";
-  const doplata = p.cena ?
+  // Cena w dwóch ratach (jak na ekranie po zapisie): zadatek teraz + 2. transza do terminu dopłaty.
+  const reszta = p.cena != null && p.zadatek != null ? p.cena - p.zadatek : null;
+  const termin = p.terminDoplaty ? ` do ${dateLong(p.terminDoplaty)}` : "";
+  const raty = p.cena ? [
+    `Cena kursu: ${pln(p.cena)}${p.ulga ? ` (${p.ulga})` : ""}`,
+    ...(p.zadatek != null ? [`• ${pln(p.zadatek)} zadatek — opłać teraz`] : []),
+    ...(reszta && reszta > 0 ? [`• ${pln(reszta)} 2. transza — opłać${termin}`] : []),
+  ] : [];
+  const doplata = reszta && reszta > 0 ?
     (p.terminDoplaty ?
-      `Pozostałą kwotę do pełnej ceny kursu (${cenaTxt}) wpłać do ${dateLong(p.terminDoplaty)} — tym samym tytułem przelewu. To także ostatni dzień na rezygnację z kursu (regulamin).` :
-      `Pozostałą kwotę do pełnej ceny kursu (${cenaTxt}) wpłacisz w terminie, który podamy.`) :
+      `${pln(reszta)} — opłać${termin}, tym samym tytułem przelewu. To także ostatni dzień na rezygnację z kursu (regulamin).` :
+      `${pln(reszta)} — opłacisz w terminie, który podamy.`) :
     "";
   const contact = typeof cfg.kurs.kontaktEmail === "string" ? cfg.kurs.kontaktEmail : "";
 
   const steps: Array<{title: string; text: string; html: string}> = [
     {
-      title: "Wpłać zadatek — to rezerwuje Twoje miejsce",
-      text: przelewText(p, p.zadatek, "Zadatek"),
-      html: przelewHtml(p, p.zadatek, "Zadatek"),
+      title: "Wpłać zadatek teraz — to rezerwuje Twoje miejsce",
+      text: przelewText(p, p.zadatek, "Zadatek") + (raty.length ? "\n\n" + raty.map((r) => `   ${r}`).join("\n") : ""),
+      html: przelewHtml(p, p.zadatek, "Zadatek") + (raty.length ? `<p style="margin:8px 0 0">${raty.map(esc).join("<br>")}</p>` : ""),
     },
     {
       title: "Poczekaj na potwierdzenie",
@@ -110,7 +117,7 @@ export function buildApplicantMail(z: any, cfg: KursSignupConfig): {subject: str
     },
   ];
   if (baseny) steps.push({title: "Zapisz się na baseny", text: `   ${baseny}`, html: esc(baseny)});
-  if (doplata) steps.push({title: "Dopłać resztę", text: `   ${doplata}`, html: esc(doplata)});
+  if (doplata) steps.push({title: "Opłać 2. transzę", text: `   ${doplata}`, html: esc(doplata)});
 
   const hText = harmonogram.map((h) =>
     `   ${rangePL(h.from, h.to)} — ${TYPE_LABEL[h.type] || h.type}: ${h.name}${h.place ? ` (${h.place})` : ""}`);
@@ -171,13 +178,21 @@ export function buildPaymentMail(z: any, cfg: KursSignupConfig, kind: "zadatek" 
 
   if (kind === "zadatek") {
     para(`Potwierdzamy wpłatę zadatku${p.zadatek ? ` (${pln(p.zadatek)})` : ""} — Twoje miejsce na Kursie ${z.edycja} jest zarezerwowane.`);
-    if (p.cena) para(`Cena kursu dla Ciebie: ${pln(p.cena)}${p.ulga ? ` (${p.ulga})` : ""}.`);
     const reszta = p.cena != null && p.zadatek != null ? p.cena - p.zadatek : null;
+    const termin = p.terminDoplaty ? ` do ${dateLong(p.terminDoplaty)}` : "";
+    if (p.cena) {
+      // Ten sam podział co na ekranie po zapisie i w mailu zgłoszeniowym.
+      const raty = [
+        `Cena kursu dla Ciebie: ${pln(p.cena)}${p.ulga ? ` (${p.ulga})` : ""}`,
+        ...(p.zadatek != null ? [`• ${pln(p.zadatek)} zadatek — wpłacony`] : []),
+        ...(reszta && reszta > 0 ? [`• ${pln(reszta)} 2. transza — opłać${termin}`] : []),
+      ];
+      paras.push({text: raty.join("\n"), html: raty.map(esc).join("<br>")});
+    }
     if (reszta && reszta > 0) {
-      const termin = p.terminDoplaty ? ` do ${dateLong(p.terminDoplaty)}` : "";
       paras.push({
-        text: `Pozostało do zapłaty: ${pln(reszta)}${termin}.\n${przelewText(p, reszta, "Kwota")}`,
-        html: `Pozostało do zapłaty: <b>${esc(pln(reszta))}</b>${esc(termin)}.${przelewHtml(p, reszta, "Kwota")}`,
+        text: `Dane do przelewu 2. transzy (opłać${termin}):\n${przelewText(p, reszta, "2. transza")}`,
+        html: `Dane do przelewu 2. transzy (opłać${esc(termin)}):${przelewHtml(p, reszta, "2. transza")}`,
       });
     }
   } else {
