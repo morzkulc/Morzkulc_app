@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kampania Kurs Kajakarstwa 2027</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Układ: jedna kolumna dokumentu dla Zarządu — stan i podsumowanie, zmiany po uwagach Zarządu, podglądy reklam (przełącznik fal), pełne teksty i ustawienia w tabelach. */
+:root {
+  --bg: #f5f7f8; --surface: #ffffff; --fg: #142430; --muted: #5a6b76; --line: #d9e1e5;
+  --accent: #0b3d5c; --accent-soft: #e3edf3; --ok: #1d7a46; --ok-soft: #e2f3e9; --warn: #9a5b00; --warn-soft: #fbf1df;
+  --serp-title: #1a0dab; --serp-url: #202124; --serp-text: #474747; --serp-bg: #ffffff;
+  --font-ui: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --font-serp: Arial, "Helvetica Neue", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e171d; --surface: #15222b; --fg: #e4ecf0; --muted: #9aadb8; --line: #2a3b46;
+    --accent: #8cc4e6; --accent-soft: #1c3342; --ok: #6fd39b; --ok-soft: #173326; --warn: #f0b55a; --warn-soft: #3a2c14;
+    --serp-title: #99c3ff; --serp-url: #dadce0; --serp-text: #bdc1c6; --serp-bg: #1f1f1f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e171d; --surface: #15222b; --fg: #e4ecf0; --muted: #9aadb8; --line: #2a3b46;
+  --accent: #8cc4e6; --accent-soft: #1c3342; --ok: #6fd39b; --ok-soft: #173326; --warn: #f0b55a; --warn-soft: #3a2c14;
+  --serp-title: #99c3ff; --serp-url: #dadce0; --serp-text: #bdc1c6; --serp-bg: #1f1f1f;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-ui); font-size: 15px; line-height: 1.55; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 920px; margin: 0 auto; padding-block: 32px 64px; display: grid; gap: 40px; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.2; margin: 0; }
+h1 { font-size: 30px; font-weight: 700; color: var(--accent); }
+h2 { font-size: 21px; font-weight: 600; margin-bottom: 12px; }
+h3 { font-size: 16px; font-weight: 600; }
+p { margin: 0; max-width: 68ch; }
+.eyebrow { font-size: 13px; color: var(--muted); }
+.lead { font-size: 17px; color: var(--muted); margin-top: 8px; }
+header { display: grid; gap: 6px; }
+.status { display: inline-flex; gap: 8px; align-items: center; margin-top: 10px; padding: 6px 12px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); font-weight: 600; font-size: 13px; width: fit-content; }
+.promise { background: var(--accent); color: var(--bg); border-radius: 10px; padding: 22px 24px; font-size: clamp(20px, 3.2vw, 27px); font-weight: 700; line-height: 1.25; }
+.promise small { display: block; font-size: 15px; font-weight: 400; margin-top: 10px; opacity: .9; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.fact { background: var(--surface); padding: 14px 16px; display: grid; gap: 2px; min-width: 0; }
+.fact b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.fact span { font-size: 13px; color: var(--muted); }
+section { display: grid; gap: 14px; min-width: 0; }
+.decisions { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--warn); border-radius: 8px; padding: 18px 20px; display: grid; gap: 10px; }
+.decisions ol { margin: 0; padding-left: 20px; display: grid; gap: 8px; }
+.ladder { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.ladder div { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 2px; }
+.ladder b { font-size: 14px; }
+.ladder span { font-size: 13px; color: var(--muted); }
+.ladder div:first-child { background: var(--accent-soft); border-color: var(--accent); }
+@media (max-width: 640px) { .ladder { grid-template-columns: minmax(0, 1fr); } }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.tabs button { font: inherit; font-size: 14px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; min-height: 40px; }
+.tabs button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wave-note { color: var(--muted); font-size: 14px; }
+.group { display: grid; gap: 12px; }
+.group-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+.group-head .kw { color: var(--muted); font-size: 13px; }
+.ads { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; }
+.serp { background: var(--serp-bg); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; font-family: var(--font-serp); display: grid; gap: 4px; min-width: 0; align-content: start; }
+.serp .tag { font-family: var(--font-ui); font-size: 12px; font-weight: 600; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+.serp .tag em { font-style: normal; color: var(--accent); }
+.serp .sp { font-size: 12px; font-weight: 700; color: var(--serp-url); }
+.serp .site { display: flex; gap: 8px; align-items: center; }
+.serp .fav { width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font: 700 12px var(--font-ui); flex: none; }
+.serp .sname { font-size: 14px; color: var(--serp-url); line-height: 1.2; }
+.serp .surl { font-size: 12px; color: var(--serp-text); overflow-wrap: anywhere; }
+.serp .h { font-size: 19px; line-height: 1.3; color: var(--serp-title); margin-top: 4px; overflow-wrap: anywhere; }
+.serp .d { font-size: 14px; color: var(--serp-text); line-height: 1.5; }
+.serp .links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; font-size: 14px; color: var(--serp-title); }
+.serp .ext { font-size: 13px; color: var(--serp-text); }
+.caption { font-size: 13px; color: var(--muted); }
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; background: var(--accent-soft); color: var(--fg); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.n { font-family: var(--font-mono); font-size: 13px; color: var(--muted); white-space: nowrap; text-align: right; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-family: var(--font-mono); font-size: 13px; padding: 3px 8px; border-radius: 6px; background: var(--accent-soft); color: var(--fg); }
+.chip.neg { background: transparent; border: 1px dashed var(--line); color: var(--muted); }
+.chip.new { background: var(--ok-soft); color: var(--ok); }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; display: grid; gap: 8px; min-width: 0; align-content: start; }
+.done li::marker { color: var(--ok); }
+.faq { display: grid; gap: 8px; }
+details { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
+summary { cursor: pointer; font-weight: 600; }
+details p { margin-top: 8px; }
+footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); padding-top: 16px; }
+ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+s { color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .serp { transition: border-color .2s; } .serp:hover { border-color: var(--accent); } }
+</style>
+
+<div class="wrap">
+<header>
+  <span class="eyebrow">SKK Morzkulc · Google Ad Grants · wersja 2 po uwagach Zarządu · 1.12.2026</span>
+  <h1>Kampania „Kurs Kajakarstwa 2027”</h1>
+  <p class="lead">Reklamy w wyszukiwarce Google kierujące na kurs.morzkulc.pl w okresie zapisów. Klub nic nie płaci — reklamy finansuje grant Google dla organizacji non-profit.</p>
+  <span class="status">● Wersja 2 wprowadzona do konta Google Ads · kampania WSTRZYMANA — nic się nie wyświetla do decyzji o włączeniu</span>
+</header>
+
+<div class="promise">Nie tylko kurs. Ekipa, wyprawy i historie, które przeżywasz naprawdę.
+  <small>Cel: aktywne osoby 20–35 lat z Trójmiasta. Główna obietnica to społeczność, przygoda i wejście do świata kajakarstwa górskiego i morskiego — nie wiek ani rabat.</small></div>
+
+<div class="facts">
+  <div class="fact"><b>0 zł</b><span>koszt dla klubu (grant rzeczowy Google)</span></div>
+  <div class="fact"><b>1.12.2026 – 1.04.2027</b><span>emisja w okresie zapisów</span></div>
+  <div class="fact"><b>40 km od Gdańska</b><span>osoby obecne w Trójmieście i okolicach</span></div>
+  <div class="fact"><b>18–34 lata</b><span>grupa docelowa 20–35; przedziały Google</span></div>
+  <div class="fact"><b>5 grup · 15 reklam</b><span>2 stałe + 1 sezonowa w każdej grupie</span></div>
+  <div class="fact"><b>do 329 USD / dzień</b><span>limit grantu; realnie wydamy dużo mniej</span></div>
+</div>
+
+<section aria-labelledby="sum">
+  <h2 id="sum">Podsumowanie</h2>
+  <div class="two">
+    <div class="box"><h3>Co zmieniło się po uwagach Zarządu</h3>
+      <ul class="plain">
+        <li>Ceny zniknęły z nagłówków i opisów. Kwoty są tylko na stronie kursu, pod linkiem „Cena kursu”.</li>
+        <li>Pierwszy komunikat to ekipa i wyprawy, a nie „bez doświadczenia” czy zniżka dla poniżej 26 lat.</li>
+        <li>Nowe teksty stałe i sezonowe z wytycznych Zarządu; wycofane „Mniej imprez, więcej przygód”.</li>
+        <li>Grupa „Nowe hobby / aktywni” rozszerzona do 11 haseł i uruchomiona od początku, jako osobna grupa testowa.</li>
+        <li>Nowe objaśnienia: Możesz przyjść sam · 5 wyjazdów · Po kursie klub. Nowy link: Kalendarz wyjazdów.</li>
+      </ul></div>
+    <div class="box"><h3>Stan w koncie Google Ads (1.12)</h3>
+      <ul class="plain done">
+        <li>Grupy A–E, 15 reklam i 34 słowa kluczowe wgrane</li>
+        <li>18 słów wykluczających, 5 linków do podstron, 4 objaśnienia</li>
+        <li>Wiek 35+ wykluczony we wszystkich grupach</li>
+        <li>Stara grupa z cenami wstrzymana (nie wyświetli się)</li>
+        <li>Reklamy czekają na weryfikację Google (zwykle do 1 dnia roboczego)</li>
+      </ul></div>
+  </div>
+</section>
+
+<section class="decisions" aria-labelledby="dec">
+  <h2 id="dec" style="margin:0">Otwarte decyzje</h2>
+  <ol>
+    <li><b>Włączenie kampanii.</b> Proponujemy po przebudowie kurs.morzkulc.pl, żeby strona od pierwszego kliknięcia mówiła to samo co reklamy (ekipa → wyprawy → umiejętność → warunki i cena). Przebudowa jest w toku.</li>
+    <li><b>Kto odbiera kontakt z reklam</b> — dziś mail i telefon szkoleniowca (szkoleniowiec@morzkulc.pl).</li>
+    <li><b>Kampania „Aktywni”</b> (opcjonalna, osobna) — opis na końcu strony.</li>
+  </ol>
+</section>
+
+<section aria-labelledby="hier">
+  <h2 id="hier">Hierarchia komunikacji</h2>
+  <p class="caption">Ta sama kolejność w reklamie, na stronie kursu, na plakacie i w social media.</p>
+  <div class="ladder">
+    <div><b>1. Ekipa</b><span>znajdź ludzi, z którymi będziesz pływać dalej</span></div>
+    <div><b>2. Wyprawy</b><span>Bałtyk, rzeki, tor kajakowy w Czechach</span></div>
+    <div><b>3. Umiejętność</b><span>kajakarstwo górskie i morskie od zera</span></div>
+    <div><b>4. Niski próg</b><span>bez własnego sprzętu, możesz przyjść sam</span></div>
+    <div><b>5. Cena</b><span>argument domykający, nie idea kampanii</span></div>
+  </div>
+</section>
+
+<section aria-labelledby="prev">
+  <h2 id="prev">Jak będą wyglądać reklamy</h2>
+  <p class="caption">Podgląd poglądowy. Google składa reklamę z puli nagłówków (pokazuje do 3) i opisów (do 2), dobierając kombinację do zapytania. Niżej przykładowe kombinacje: pierwsze nagłówki i opisy z każdej reklamy.</p>
+  <div class="tabs" role="group" aria-label="Fala kampanii">
+    <button type="button" data-wave="dec" aria-pressed="true">Grudzień</button>
+    <button type="button" data-wave="jan" aria-pressed="false">Styczeń</button>
+    <button type="button" data-wave="feb" aria-pressed="false">Luty</button>
+    <button type="button" data-wave="mar" aria-pressed="false">Marzec</button>
+  </div>
+  <p class="wave-note" id="waveNote"></p>
+  <div id="groups" style="display:grid;gap:28px"></div>
+</section>
+
+<section aria-labelledby="kw">
+  <h2 id="kw">Słowa kluczowe</h2>
+  <p class="caption">Reklama pokazuje się, gdy ktoś wpisze w Google frazę zawierającą jedno z haseł. Zielone = nowe w wersji 2. Bez pojedynczych, ogólnych słów — wymóg Ad Grants.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Grupa</th><th>Słowa kluczowe</th><th>Strona docelowa</th></tr></thead>
+    <tbody id="kwBody"></tbody>
+  </table></div>
+  <p class="caption">Grupa E ma szerokie hasła lifestyle: oceniamy ją po zapisach i kontaktach, nie po kliknięciach. Hasła z klikalnością poniżej 3% po 2 tygodniach wstrzymujemy; zapytania niezwiązane z aktywnością trafiają do wykluczeń.</p>
+  <h3>Słowa wykluczające</h3>
+  <div class="chips" id="negs"></div>
+</section>
+
+<section aria-labelledby="texts">
+  <h2 id="texts">Wszystkie teksty</h2>
+  <div class="box"><h3>Reklamy stałe (cały okres kampanii)</h3><div class="tbl"><table>
+    <thead><tr><th>Reklama</th><th>Nagłówki (≤30 znaków)</th><th>Opisy (≤90 znaków)</th></tr></thead><tbody id="aBody"></tbody></table></div></div>
+  <div class="box"><h3>Reklamy sezonowe (wymiana 1. dnia miesiąca)</h3>
+    <p class="caption">W każdej grupie: nagłówek główny grupy + nagłówki fali; opis fali + jeden opis stały grupy.</p>
+    <div class="tbl"><table>
+    <thead><tr><th>Fala</th><th>Nagłówki</th><th>Opisy</th></tr></thead><tbody id="sBody"></tbody></table></div></div>
+  <div class="two">
+    <div class="box"><h3>Linki pod reklamą</h3><div class="tbl"><table><tbody id="slBody"></tbody></table></div></div>
+    <div class="box"><h3>Objaśnienia</h3><div class="chips" id="callouts"></div>
+      <h3 style="margin-top:8px">Usunięte w wersji 2</h3>
+      <ul class="plain">
+        <li><s>Poniżej 26 lat: 2050 zł</s> i <s>Kurs 2027: 2600 zł</s> jako nagłówki</li>
+        <li><s>Masz mniej niż 26 lat w dniu startu?…</s> jako opis</li>
+        <li><s>Mniej imprez, więcej przygód</s> — ton mentorski</li>
+        <li><s>Bez doświadczenia</s> w każdym wariancie</li>
+      </ul></div>
+  </div>
+  <div class="box"><h3>Czego celowo nie ma w reklamach</h3>
+    <ul class="plain">
+      <li>„Podaruj komuś kurs” — klub nie ma bonów, a na kurs zapisuje się sam uczestnik.</li>
+      <li>„Ostatnie wolne miejsca” — tylko gdy miejsc rzeczywiście będzie mało; w marcu „Ostatnie tygodnie zapisów” (zapisy trwają do 1 kwietnia).</li>
+      <li>Teksty generowane automatycznie przez Google (AI Max, dopasowanie tekstu, zmiana strony docelowej) — wyłączone. Za każdy tekst odpowiada klub.</li>
+    </ul></div>
+</section>
+
+<section aria-labelledby="settings">
+  <h2 id="settings">Ustawienia kampanii</h2>
+  <div class="tbl"><table><tbody>
+    <tr><th>Typ</th><td>Reklamy tekstowe w wyszukiwarce Google (bez YouTube, stron partnerów i banerów)</td></tr>
+    <tr><th>Lokalizacja</th><td>40 km od Gdańska — tylko osoby fizycznie w tym obszarze</td></tr>
+    <tr><th>Wiek</th><td>18–24, 25–34 i „nieznany”; 35+ wykluczone. Cel 20–35 — Google nie pozwala ustawić dokładnie tych granic, więc wybraliśmy przedziały, które nie trafiają do 40–44-latków</td></tr>
+    <tr><th>Okres</th><td>1 grudnia 2026 – 1 kwietnia 2027 (wcześniej, jeśli 25 miejsc się zapełni)</td></tr>
+    <tr><th>Stawki</th><td>„Maksymalizuj liczbę konwersji” (wymóg Ad Grants)</td></tr>
+    <tr><th>Budżet</th><td>329 USD dziennie — limit grantu; niewykorzystana kwota przepada</td></tr>
+    <tr><th>Cel (konwersja)</th><td>Wysłany formularz zapisu; kliknięcie maila lub telefonu szkoleniowca. Dodatkowo: kliknięcie „Zapisz się”</td></tr>
+  </tbody></table></div>
+</section>
+
+<section aria-labelledby="priv">
+  <h2 id="priv">Dane i prywatność</h2>
+  <div class="two">
+    <div class="box"><h3>Co mierzymy</h3><p>Tylko to, czy kliknięcie w reklamę zakończyło się zapisem albo kontaktem. Tag Google ładuje się dopiero po zgodzie w banerze cookies.</p></div>
+    <div class="box"><h3>Czego nie robimy</h3><p>Bez remarketingu, personalizacji reklam, Google Analytics i przesyłania e-maili do Google.</p></div>
+  </div>
+</section>
+
+<section aria-labelledby="rules">
+  <h2 id="rules">Zgodność z zasadami Google Ad Grants</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>Wymaganie programu</th><th>Jak spełniamy</th></tr></thead>
+    <tbody>
+      <tr><td>Klikalność (CTR) min. 5% miesięcznie na koncie; 2 miesiące poniżej = wyłączenie</td><td>Wąskie lokalne hasła, wykluczenia, grupa marki; grupa E pilnowana osobno</td></tr>
+      <tr><td>Min. 1 konwersja miesięcznie</td><td>Zapis na kurs + kontakt (mail/telefon)</td></tr>
+      <tr><td>Automatyczne stawki pod konwersje</td><td>Maksymalizuj liczbę konwersji</td></tr>
+      <tr><td>Min. 2 grupy, 2 reklamy w grupie, 2 linki do podstron</td><td>5 grup, 3 reklamy w grupie, 5 linków</td></tr>
+      <tr><td>Bez pojedynczych i zbyt ogólnych słów kluczowych</td><td>Tylko frazy wielowyrazowe (wyjątek: nazwa klubu)</td></tr>
+      <tr><td>Prawdziwe, aktualne treści</td><td>Każde twierdzenie sprawdzone na kurs.morzkulc.pl (1.12.2026)</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section aria-labelledby="extra">
+  <h2 id="extra">Do osobnej decyzji — kampania „Aktywni”</h2>
+  <p>Mała osobna kampania dla ludzi, którzy szukają aktywności, tylko nie kajaków: kursów wspinaczki, żeglarstwa czy nurkowania (grupa F) albo wypożyczalni i spływów (grupa G, realnie od marca). Hasła z klikalnością poniżej 3% po tygodniu wyłączamy, żeby nie obniżać wyniku konta. Żart tylko z czytelnika, bez nazw innych firm.</p>
+  <div class="two">
+    <div class="box"><h3>F. Szukasz kursu? Spróbuj kajaka</h3><div class="chips" id="kwF"></div></div>
+    <div class="box"><h3>G. Zamiast wypożyczać — naucz się</h3><div class="chips" id="kwG"></div></div>
+  </div>
+</section>
+
+<section aria-labelledby="faq">
+  <h2 id="faq">Pytania, które mogą paść</h2>
+  <div class="faq">
+    <details><summary>Ile to kosztuje klub?</summary><p>Nic. Google „płaci” za kliknięcia z puli grantu do 10 000 USD miesięcznie. Nie ma karty ani faktur.</p></details>
+    <details><summary>Dlaczego w reklamach nie ma ceny?</summary><p>Decyzja Zarządu: cena ma domykać decyzję, a nie być pierwszym komunikatem. Hasło „poniżej 26 lat” mogło zniechęcać osoby 26–35. Ceny są na stronie kursu pod linkiem „Cena kursu”.</p></details>
+    <details><summary>Czy możemy zatrzymać kampanię w każdej chwili?</summary><p>Tak — wstrzymanie działa w ciągu kilku godzin. Kampania kończy się sama 1 kwietnia 2027.</p></details>
+    <details><summary>Kto prowadzi kampanię i kto odpowiada za treść?</summary><p>Kampanię ustawia i obsługuje Claude (asystent AI) w koncie Google Ads klubu, na zlecenie i pod nadzorem członka Zarządu. Za treść formalnie odpowiada klub, dlatego teksty idą do akceptacji Zarządu.</p></details>
+    <details><summary>Czy śledzimy ludzi w internecie?</summary><p>Nie. Mierzymy tylko, czy kliknięcie w reklamę skończyło się zapisem albo kontaktem, i to po zgodzie w banerze.</p></details>
+    <details><summary>Jak sprawdzimy, czy to działa?</summary><p>Raport co miesiąc: wyświetlenia, kliknięcia, klikalność, zapisy i kontakty z reklam, wykorzystanie grantu. Co tydzień przegląd haseł, po których ludzie trafiają na reklamy.</p></details>
+  </div>
+</section>
+
+<footer>Wersja 2 z 1.12.2026 — wg dokumentu Zarządu „Kampania Kurs Kajakarstwa 2027 — wersja przerobiona”. Plan: DOCS/Reklama/02.11_kampania_1_kurs_2027_PLAN.md. Fakty o kursie: kurs.morzkulc.pl.</footer>
+</div>
+
+<script>
+{
+const P = {
+  odz: "Przyjdź sam, poznaj ekipę i naucz się pływać. Po kursie ruszamy dalej na wyjazdy.",
+  gbc: "Górskie rzeki, Bałtyk i Czechy. Zacznij od zera i wejdź do świata wypraw.",
+  week: "Weekend może wyglądać inaczej. Kajaki, wyjazdy i ludzie, z którymi popływasz dalej.",
+  spr: "Nie masz sprzętu ani ekipy? Właśnie po to jest kurs. Resztę zapewniamy.",
+  gm: "Naucz się kajakarstwa górskiego i morskiego. Basen, rzeki, morze i wspólne wyjazdy.",
+  bas: "Baseny, rzeki, Bałtyk i Czechy. Po kursie zostajesz z nami na treningi, wyjazdy i wyprawy."
+};
+const GROUPS = [
+  { id: "A", name: "Kurs kajakowy Trójmiasto", main: "Kurs kajakowy Trójmiasto", url: "kurs.morzkulc.pl",
+    kw: ["kurs kajakowy gdańsk", "kurs kajakowy gdynia", "kurs kajakowy trójmiasto", "szkolenie kajakowe gdańsk", "nauka pływania kajakiem gdańsk", "kurs kajakarstwa pomorze", "+klub kajakowy gdańsk"],
+    ads: [
+      { h: ["Kurs kajakowy Trójmiasto", "Dołącz do kajakowej ekipy", "Znajdź swoją ekipę", "Górskie rzeki i Bałtyk", "Kurs od zera", "Przyjdź sam. Poznaj ekipę.", "Cały sprzęt w cenie", "Weekendy na wodzie", "Start kursu 1 kwietnia", "Zapisz się na kurs 2027", "Rzeki. Morze. Wyprawy.", "Po kursie pływamy dalej"],
+        d: ["Przyjdź sam. Naucz się pływać od zera i poznaj ludzi, z którymi ruszysz na wyjazdy.", "Przyjdź sam. Poznaj ekipę, naucz się pływać i ruszaj z nami na wyjazdy i wyprawy.", P.spr, P.gm] },
+      { h: ["Nie tylko kurs. Klub.", "5 wyjazdów na wodę", "Start 1 kwietnia", "Kurs kajakowy Trójmiasto", "Ekipa na wodę i wyprawy", "5 wyjazdów. Jedna przygoda", "Zamień weekend na przygodę", "Bez własnego sprzętu", "Kajakarstwo od zera", "Wiosną ruszamy na wodę"],
+        d: [P.bas, P.gbc, P.week] } ] },
+  { id: "B", name: "Kajakarstwo górskie", main: "Kurs kajakarstwa górskiego", url: "kurs.morzkulc.pl/#program",
+    kw: ["kurs kajakarstwa górskiego", "kajakarstwo górskie kurs", "nauka kajakarstwa górskiego", "kurs kajak górski"],
+    ads: [
+      { h: ["Kajakarstwo górskie od zera", "Rzeki, wyjazdy, adrenalina", "Dołącz do ekipy", "Kurs kajakarstwa górskiego", "Górskie rzeki czekają", "Wiosną ruszamy na wodę", "Cały sprzęt w cenie", "Start kursu 1 kwietnia"],
+        d: ["Technika i bezpieczeństwo od zera. Wiosną ruszamy razem na górskie rzeki i tor w Czechach.", P.gm] },
+      { h: ["Kurs kajakarstwa górskiego", "Znajdź swoją ekipę", "Przyjdź sam. Poznaj ekipę.", "Kajakarstwo górskie od zera", "5 wyjazdów. Jedna przygoda", "Bez własnego sprzętu", "Po kursie pływamy dalej"],
+        d: [P.odz, P.spr] } ] },
+  { id: "C", name: "Kajakarstwo morskie", main: "Kurs kajakarstwa morskiego", url: "kurs.morzkulc.pl/#program",
+    kw: ["kurs kajakarstwa morskiego", "kajakarstwo morskie kurs", "kajak morski szkolenie", "kurs kajak morski gdańsk"],
+    ads: [
+      { h: ["Kajakarstwo morskie", "Bałtyk z nowej perspektywy", "Kurs od zera", "Kurs kajakarstwa morskiego", "Rzeki. Morze. Wyprawy.", "Cały sprzęt w cenie"],
+        d: ["Basen, morze i wspólne wyjazdy. Sprzęt zapewniamy, a po kursie pływamy dalej w klubie.", P.gm] },
+      { h: ["Kurs kajakarstwa morskiego", "Znajdź swoją ekipę", "Górskie rzeki i Bałtyk", "Kajakarstwo morskie", "Po kursie pływamy dalej", "Bez własnego sprzętu", "Start kursu 1 kwietnia"],
+        d: [P.odz, P.gbc] } ] },
+  { id: "D", name: "Marka Morzkulc", main: "SKK Morzkulc Gdańsk", url: "kurs.morzkulc.pl",
+    kw: ["skk morzkulc", "morzkulc kurs", "klub kajakowy morzkulc", "morzkulc gdańsk"],
+    ads: [
+      { h: ["SKK Morzkulc Gdańsk", "Nie tylko kurs. Klub.", "Pływaj z nami dalej", "Klub kajakowy od 1975", "Ekipa na wodę i wyprawy", "Kurs od zera"],
+        d: ["Od 1975 łączymy ludzi, rzeki i morze. Dołącz do kursu, a potem do treningów i wypraw.", P.bas] },
+      { h: ["SKK Morzkulc Gdańsk", "Dołącz do Morzkulca", "Ekipa na wodę i wyprawy", "Zapisz się na kurs 2027", "Start kursu 1 kwietnia", "Po kursie pływamy dalej"],
+        d: [P.odz, "Kurs się kończy, ekipa zostaje. Treningi, weekendowe wyjazdy i wspólne wyprawy."] } ] },
+  { id: "E", name: "Nowe hobby / aktywni", main: "Nowy sport w Trójmieście", url: "kurs.morzkulc.pl",
+    kw: ["nowe hobby trójmiasto", "nowe hobby gdańsk", "pomysł na hobby gdynia", "+nowy sport trójmiasto", "+sport dla dorosłych gdańsk", "sport przygodowy trójmiasto", "+aktywne hobby gdańsk", "aktywny weekend trójmiasto", "+co robić aktywnie w gdańsku", "+aktywność outdoor gdańsk", "+kurs sportowy gdańsk"],
+    ads: [
+      { h: ["Nowy sport w Trójmieście", "Zamień weekend na przygodę", "Weekendy na wodzie", "Znajdź swoją ekipę", "Kajakarstwo od zera", "Rzeki. Morze. Wyprawy."], d: [P.week, P.spr] },
+      { h: ["Aktywne hobby w Trójmieście", "Przyjdź sam. Poznaj ekipę.", "Górskie rzeki i Bałtyk", "Bez własnego sprzętu", "5 wyjazdów. Jedna przygoda"], d: [P.odz, P.gbc] } ] }
+];
+const WAVES = {
+  dec: { label: "Grudzień — „W przyszłym roku rób więcej”", note: "1–31 grudnia. Ta reklama sezonowa jest już wgrana do konta.",
+    h: ["W 2027 przeżyj więcej", "Weekend może wyglądać inaczej", "Rzeki. Morze. Nowa ekipa.", "Weekendy na wodzie", "Dołącz do Morzkulca"],
+    d: ["Zaplanuj wiosnę inaczej. Górskie rzeki, Bałtyk, wyjazdy i ludzie, z którymi zostaniesz.", "Zaplanuj wiosnę inaczej. Nowy sport, aktywne wyjazdy i ekipa, z którą popłyniesz dalej."] },
+  jan: { label: "Styczeń — „Nie kolejne postanowienie. Nowy sport.”", note: "1–31 stycznia. Wymiana reklamy sezonowej 1 stycznia.",
+    h: ["Nowy rok. Nowa przygoda.", "Znajdź swoją ekipę", "W 2027 ruszaj na wodę"],
+    d: ["Przyjdź sam. Naucz się kajakarstwa od zera i poznaj ludzi, z którymi popłyniesz dalej."] },
+  feb: { label: "Luty — „Znajdź ekipę na więcej niż kurs”", note: "1–28 lutego. Wymiana reklamy sezonowej 1 lutego.",
+    h: ["Weekendy z ekipą na wodzie", "Po kursie pływamy dalej", "Dołącz do Morzkulca"],
+    d: ["Kurs się kończy, ekipa zostaje. Treningi, weekendowe wyjazdy i wspólne wyprawy."] },
+  mar: { label: "Marzec — „Tej wiosny rusz na wodę”", note: "1 marca – 1 kwietnia. Koniec zapisów 1 kwietnia.",
+    h: ["Startujemy 1 kwietnia", "Górskie rzeki czekają", "Ostatnie tygodnie zapisów"],
+    d: ["Baseny, rzeki, Bałtyk i Czechy. Dołącz do ekipy przed startem kursu 1 kwietnia."] }
+};
+const ORDER = ["dec", "jan", "feb", "mar"];
+const NEG = ["wypożyczalnia", "wypożyczenie", "spływ", "spływy", "sklep", "kupię", "cena kajaka", "allegro", "olx", "używany", "praca", "instruktor", "patent", "dmuchany", "wędkarski", "dzieci", "kolonie", "obóz"];
+const SITELINKS = [
+  ["Program kursu", "Basen, rzeki, Bałtyk i Czechy", "Kajakarstwo górskie i morskie", "/#program"],
+  ["Poznaj ekipę", "Instruktorzy i klubowicze", "Ludzie, z którymi popłyniesz", "/poznaj"],
+  ["Kalendarz wyjazdów", "Terminy basenów i wyjazdów", "Start kursu 1 kwietnia 2027", "/#harmonogram"],
+  ["Cena kursu", "Sprzęt, noclegi i NNW w cenie", "Szkolenie i transport na wyjazdy", "/#cena"],
+  ["Zapisz się", "Zapisy do 1 kwietnia 2027", "Możesz przyjść sam", "/zapis"]
+];
+const CALLOUTS = ["Sprzęt w cenie", "Możesz przyjść sam", "5 wyjazdów", "Po kursie klub"];
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const uniq = (a) => a.filter((x, i) => a.indexOf(x) === i);
+
+function serp(kind, g, heads, descs) {
+  return `<article class="serp" aria-label="${esc(kind)}">
+    <div class="tag"><span>${esc(kind)}</span><em>Grupa ${g.id}</em></div>
+    <div class="sp">Sponsorowane</div>
+    <div class="site"><span class="fav" aria-hidden="true">M</span><div><div class="sname">SKK Morzkulc</div><div class="surl">https://kurs.morzkulc.pl › kurs › 2027</div></div></div>
+    <div class="h">${heads.slice(0, 3).map(esc).join(" | ")}</div>
+    <div class="d">${descs.slice(0, 2).map(esc).join(" ")}</div>
+    <div class="ext">${CALLOUTS.slice(0, 3).map(esc).join(" · ")}</div>
+    <div class="links">${["Program kursu", "Poznaj ekipę", "Kalendarz wyjazdów", "Zapisz się"].map((s) => `<span>${esc(s)}</span>`).join("")}</div>
+  </article>`;
+}
+function seasonal(g, w) { return { h: uniq([g.main].concat(w.h)), d: [w.d[0], g.ads[0].d[0]] }; }
+
+function render(wave) {
+  const w = WAVES[wave];
+  document.getElementById("waveNote").textContent = w.label + ". " + w.note;
+  document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.wave === wave)));
+  document.getElementById("groups").innerHTML = GROUPS.map((g) => {
+    const s = seasonal(g, w);
+    const cards = g.ads.map((a, i) => serp(`Reklama stała ${i + 1}`, g, a.h, a.d));
+    cards.push(serp("Reklama sezonowa", g, s.h, s.d));
+    return `<div class="group"><div class="group-head"><h3>${g.id}. ${esc(g.name)}</h3><span class="kw">${g.kw.length} słów kluczowych · ${esc(g.url)}</span></div><div class="ads">${cards.join("")}</div></div>`;
+  }).join("");
+}
+document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => render(b.dataset.wave)));
+
+const chip = (k) => k.startsWith("+") ? `<span class="chip new">"${esc(k.slice(1))}"</span>` : `<span class="chip">"${esc(k)}"</span>`;
+document.getElementById("kwBody").innerHTML = GROUPS.map((g) => `<tr><td><b>${g.id}.</b> ${esc(g.name)}</td><td><div class="chips">${g.kw.map(chip).join("")}</div></td><td>${esc(g.url)}</td></tr>`).join("");
+document.getElementById("negs").innerHTML = NEG.map((n) => `<span class="chip neg">−${esc(n)}</span>`).join("");
+document.getElementById("aBody").innerHTML = GROUPS.map((g) => g.ads.map((a, i) => `<tr><td><b>${g.id}${i + 1}</b></td><td>${a.h.map(esc).join("<br>")}</td><td>${a.d.map(esc).join("<br><br>")}</td></tr>`).join("")).join("");
+document.getElementById("sBody").innerHTML = ORDER.map((k) => `<tr><td><b>${esc(WAVES[k].label)}</b></td><td>${WAVES[k].h.map(esc).join("<br>")}</td><td>${WAVES[k].d.map(esc).join("<br><br>")}</td></tr>`).join("");
+document.getElementById("slBody").innerHTML = SITELINKS.map((s) => `<tr><td><b>${esc(s[0])}</b><br><span class="caption">${esc(s[1])} · ${esc(s[2])}</span></td><td class="n">${esc(s[3])}</td></tr>`).join("");
+document.getElementById("callouts").innerHTML = CALLOUTS.map((s) => `<span class="chip">${esc(s)}</span>`).join("");
+document.getElementById("kwF").innerHTML = ["kurs wspinaczki trójmiasto", "kurs wspinaczki gdańsk", "bouldering gdańsk", "kurs żeglarski gdańsk", "kurs nurkowania gdańsk", "kurs sup gdańsk", "kurs kitesurfingu zatoka"].map(chip).join("");
+document.getElementById("kwG").innerHTML = ["wypożyczalnia kajaków gdańsk", "wypożyczalnia kajaków trójmiasto", "spływ kajakowy kaszuby", "spływ kajakowy radunia", "kajaki gdańsk"].map(chip).join("");
+render("dec");
+}
+</script>
+
+</html>

@@ -1,0 +1,106 @@
+{
+ "groups": {
+  "F": {
+   "name": "F. Szukasz kursu? Spróbuj kajaka",
+   "kw": [
+    "kurs wspinaczki trójmiasto",
+    "kurs wspinaczki gdańsk",
+    "bouldering gdańsk",
+    "kurs żeglarski gdańsk",
+    "kurs nurkowania gdańsk",
+    "kurs sup gdańsk",
+    "kurs kitesurfingu zatoka"
+   ],
+   "ads": [
+    {
+     "h": [
+      "Nie idzie Ci na ściance?",
+      "Chwyty znasz. Czas na wiosło",
+      "Woda nie ma chwytów. I dobrze",
+      "Kurs kajakowy od zera",
+      "Znajdź swoją ekipę",
+      "Górskie rzeki i Bałtyk",
+      "Cały sprzęt w cenie",
+      "Start kursu 1 kwietnia"
+     ],
+     "d": [
+      "Na ściance trzymasz się chwytów. Na rzece czytasz nurt. Kurs kajakowy SKK Morzkulc.",
+      "Przyjdź sam, poznaj ekipę i naucz się pływać. Po kursie ruszamy dalej na wyjazdy."
+     ]
+    },
+    {
+     "h": [
+      "Szukasz kursu na wodzie?",
+      "Żagle, deska? Teraz kajak",
+      "Dołącz do kajakowej ekipy",
+      "Kajakarstwo od zera",
+      "Rzeki. Morze. Wyprawy.",
+      "Bez własnego sprzętu",
+      "Zapisz się na kurs 2027"
+     ],
+     "d": [
+      "Basen w Gdyni, górskie rzeki, Bałtyk i tor w Czechach. Kurs od zera, sprzęt w cenie.",
+      "Weekend może wyglądać inaczej. Kajaki, wyjazdy i ludzie, z którymi popływasz dalej."
+     ]
+    }
+   ]
+  },
+  "G": {
+   "name": "G. Zamiast wypożyczać – naucz się",
+   "kw": [
+    "wypożyczalnia kajaków gdańsk",
+    "wypożyczalnia kajaków trójmiasto",
+    "spływ kajakowy kaszuby",
+    "spływ kajakowy radunia",
+    "kajaki gdańsk"
+   ],
+   "ads": [
+    {
+     "h": [
+      "Zamiast pożyczać – naucz się",
+      "Nie wypożyczamy. Uczymy",
+      "Kajak? Naucz się nim pływać",
+      "Kurs kajakowy Trójmiasto",
+      "Cały sprzęt w cenie",
+      "Start kursu 1 kwietnia"
+     ],
+     "d": [
+      "Nie wypożyczamy kajaków – uczymy pływać. Basen, górskie rzeki i Bałtyk, sprzęt w cenie.",
+      "Zamiast wypożyczać kajak na jeden spływ, naucz się nim pływać. Kurs od 1 kwietnia 2027."
+     ]
+    },
+    {
+     "h": [
+      "Spływ to dopiero początek",
+      "Nie dryfuj. Steruj",
+      "Znajdź swoją ekipę",
+      "Górskie rzeki i Bałtyk",
+      "Kajakarstwo od zera",
+      "Po kursie pływamy dalej"
+     ],
+     "d": [
+      "Przyjdź sam, poznaj ekipę i naucz się pływać. Po kursie ruszamy dalej na wyjazdy.",
+      "Górskie rzeki, Bałtyk i Czechy. Zacznij od zera i wejdź do świata wypraw."
+     ]
+    }
+   ]
+  }
+ },
+ "neg": [
+  "dzieci",
+  "kolonie",
+  "obóz",
+  "praca",
+  "instruktor",
+  "patent",
+  "egzamin",
+  "sklep",
+  "kupię",
+  "allegro",
+  "olx",
+  "używany",
+  "cena kajaka",
+  "dmuchany",
+  "wędkarski"
+ ]
+}

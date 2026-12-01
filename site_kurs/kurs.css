@@ -100,6 +100,7 @@ h3 { font-size: 21px; }
 .hero h1 { font-size: clamp(38px, 5vw, 72px); max-width: 14ch; text-shadow: 0 4px 40px rgba(0, 0, 0, .35); }
 .lead { font-size: clamp(17px, 1.8vw, 21px); max-width: 30ch; color: #dbe8ef; margin: 0 0 24px; }
 .hero-cta { display: flex; gap: 14px; flex-wrap: wrap; }
+.hero-cta-2 { margin-top: 12px; }
 
 .facts {
   position: relative; max-width: var(--wrap); width: calc(100% - 40px); margin: 12px auto 28px;
@@ -127,6 +128,9 @@ h3 { font-size: 21px; }
 .tag-mtn { background: rgba(255, 122, 47, .18); color: var(--mtn); }
 
 /* ---------- skills ---------- */
+.pool { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 24px; }
+.pool img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius); }
+.pool-cap { grid-column: 1 / -1; margin: 0; color: var(--muted); }
 .skills { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
 .skills li { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; font-weight: 500; display: flex; flex-direction: column; gap: 14px; transition: border-color .3s, transform .3s; }
 .skills li:hover { border-color: rgba(47, 211, 255, .5); transform: translateY(-3px); }
@@ -175,10 +179,6 @@ ul.dash li::before { content: "—"; position: absolute; left: 4px; }
 .hero-where { display: flex; align-items: flex-start; gap: 10px; max-width: 46ch; margin: -8px 0 22px; color: #dbe8ef; font-size: 15px; line-height: 1.45; }
 .hero-where svg { flex: 0 0 18px; width: 18px; height: 18px; margin-top: 2px; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .hero-where strong { color: #fff; }
-.hero-young { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 24px; padding: 10px 18px; border-radius: 999px; border: 1px solid var(--accent); background: rgba(255, 122, 47, .16); }
-.hy-l { font-weight: 600; }
-.hy-v { font: 700 26px "Space Grotesk", sans-serif; color: var(--accent); line-height: 1; }
-.hy-old { color: var(--muted); font-size: 14px; }
 
 /* ---------- gallery ---------- */
 .film { margin-bottom: 20px; }
@@ -365,6 +365,7 @@ body.has-demo-bar { padding-bottom: 72px; }
 }
 @media (max-width: 960px) {
   .skills { grid-template-columns: repeat(2, 1fr); }
+  .pool { grid-template-columns: 1fr; }
   .price-grid, .after, .story-grid { grid-template-columns: 1fr; }
   .club-grid { grid-template-columns: 1fr; }
   .story-media { min-height: 420px; }

@@ -103,7 +103,8 @@
       if (/^https?:/.test(href)) { el.target = "_blank"; el.rel = "noopener"; }
       el.classList.toggle("is-disabled", !enabled);
     });
-    if (!enabled) $$(".js-cta").forEach(function (el) { el.textContent = label; });
+    // tekst przycisków z prerenderu może pochodzić z innego statusu — zawsze ustawiamy go od nowa
+    $$(".js-cta").forEach(function (el) { el.textContent = enabled ? "Zapisz się" : label; });
     if (demoActive(k)) $$(".js-cta").forEach(function (el) { el.textContent = btn; el.href = href; });
   }
 
