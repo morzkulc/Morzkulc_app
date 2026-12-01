@@ -97,15 +97,28 @@
     $$(".js-status-label").forEach(function (el) { el.textContent = label; });
     $$(".js-status-sub").forEach(function (el) { el.textContent = sub; });
     $$(".fact-status").forEach(function (el) { el.classList.toggle("open", s === "otwarte"); });
+    // Link poza tą stroną otwieramy w nowej karcie; formularz na tej samej domenie — w tej samej.
+    var origin = typeof location !== "undefined" ? location.origin : "https://kurs.morzkulc.pl"; // prerender (Node)
+    var external = /^https?:/.test(href) && href.indexOf(origin) !== 0;
+    var toForm = enabled && href !== "#kontakt";
     $$(".js-signup").forEach(function (el) {
       el.textContent = btn;
       el.href = href;
-      if (/^https?:/.test(href)) { el.target = "_blank"; el.rel = "noopener"; }
+      if (external) { el.target = "_blank"; el.rel = "noopener"; } else { el.removeAttribute("target"); }
       el.classList.toggle("is-disabled", !enabled);
     });
-    // tekst przycisków z prerenderu może pochodzić z innego statusu — zawsze ustawiamy go od nowa
-    $$(".js-cta").forEach(function (el) { el.textContent = enabled ? "Zapisz się" : label; });
-    if (demoActive(k)) $$(".js-cta").forEach(function (el) { el.textContent = btn; el.href = href; });
+    // Tekst przycisków z prerenderu może pochodzić z innego statusu — zawsze ustawiamy go od nowa.
+    // Gdy zapisy działają, przyciski prowadzą od razu do formularza (a nie do sekcji #zapisy na dole).
+    $$(".js-cta").forEach(function (el) {
+      el.textContent = demoActive(k) ? btn : (enabled ? "Zapisz się" : label);
+      // Zapisy nieczynne → wracamy do kotwicy sekcji (prerender mógł zapisać link do formularza).
+      el.href = toForm ? href : (el.getAttribute("data-anchor") || "#zapisy");
+      if (toForm && external) { el.target = "_blank"; el.rel = "noopener"; } else { el.removeAttribute("target"); }
+    });
+    // „Chcę być tą osobą” — tylko link, tekst bez zmian.
+    $$(".js-cta-link").forEach(function (el) {
+      el.href = toForm ? href : (el.getAttribute("data-anchor") || "#zapisy");
+    });
   }
 
   function timeline(k) {
