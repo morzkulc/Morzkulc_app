@@ -50,6 +50,7 @@ function serialize(r: any): any {
     out.schoolYear = r.schoolYear ?? null;
     out.refunded = r.refunded === true;
     out.refundedAt = tsIso(r.refundedAt);
+    out.refundReason = r.refundReason ? String(r.refundReason) : null;
   }
   return out;
 }

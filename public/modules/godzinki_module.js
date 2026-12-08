@@ -141,7 +141,7 @@ function renderRecordTable(records) {
                   // było wtedy realnie pobrane, więc "anulowano" (zgłoszenie użytkownika
                   // 05.09.2026: rezerwacja na imprezę klubową wyglądała jakby oddano
                   // godzinki, których nigdy nie zabrano).
-                  ? `<span class="godzinkiRefundedTag">${isWaived ? "anulowano" : "zwrócono"}${r.refundedAt ? ` ${esc(formatDate(r.refundedAt))}` : ""}</span>`
+                  ? `<span class="godzinkiRefundedTag">${isWaived ? "anulowano" : "zwrócono"}${r.refundedAt ? ` ${esc(formatDate(r.refundedAt))}` : ""}${r.refundReason ? ` — ${esc(r.refundReason)}` : ""}</span>`
                   : ""}
                 ${isPending ? `<span class="godzinkiPending">oczekuje</span>` : ""}
               </td>

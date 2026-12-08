@@ -49,6 +49,7 @@ export type GodzinkiRecord = {
   // powyżej (jedno z dwóch, nigdy oba naraz) — do znacznika "impreza klubowa".
   eventId?: string | null;
   refundedAt?: FirebaseFirestore.Timestamp | null;
+  refundReason?: string | null; // jawny powód ręcznego zwrotu (np. „błąd aplikacji")
   earnDeductions?: {earnId: string; amount: number}[];
 
   // Typ źródłowy dla rekordów earn tworzonych przez system (nie przez użytkownika):

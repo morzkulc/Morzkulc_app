@@ -66,6 +66,17 @@ export const basenDecideSessionsTask: ServiceTask<Record<string, never>> = {
       if (decision.status === "confirmed") {
         await db.collection("basen_sessions").doc(s.id).update({decision, updatedAt: admin.firestore.FieldValue.serverTimestamp()});
         confirmed.push(s.id);
+        // Mail do obsługi basenu — informacja dla ratowników (08.12.2026).
+        const confirmJobRef = db.collection("service_jobs").doc();
+        await confirmJobRef.set({
+          id: confirmJobRef.id,
+          taskId: "basen.notifySessionConfirmed",
+          payload: {sessionId: s.id},
+          status: "queued",
+          attempts: 0,
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
         continue;
       }
 

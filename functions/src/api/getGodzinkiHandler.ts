@@ -73,6 +73,8 @@ function serializeRecord(r: GodzinkiRecord): Record<string, any> {
     out.refundedAt = r.refundedAt && typeof (r.refundedAt as any).toDate === "function" ?
       (r.refundedAt as any).toDate().toISOString() :
       null;
+    // Jawny powód zwrotu (korekta ręczna, np. „błąd aplikacji") — pokazywany przy tagu „zwrócono".
+    out.refundReason = r.refundReason ? String(r.refundReason) : null;
   }
 
   return out;

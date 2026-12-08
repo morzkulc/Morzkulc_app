@@ -26,10 +26,20 @@ type GearCategory = {
   collection: string;
   sheetTab: string;
   idHeader: string;
+  /**
+   * Zakładka sztuk TYMCZASOWO poza klubem (decyzja 07.12.2026, tylko kajaki: prywatne
+   * zabrane do domu, basenowe po sezonie). Wiersz przenoszony tam zamiast kasowania:
+   * dokument zostaje (isActive=false, outOfClub=true) — ukryty w aplikacji, bez opłat,
+   * BEZ złomowania i archiwizacji zdjęć; historia i ID zostają. Powrót = przeniesienie
+   * wiersza z powrotem. Skasowanie wiersza (z obu zakładek) = złom, jak dotąd.
+   */
+  outOfClubTab?: string;
 };
 
+export const KAYAKS_OUT_OF_CLUB_TAB = "kajaki poza klubem";
+
 const GEAR_CATEGORIES: GearCategory[] = [
-  {key: "kayaks", label: "Kajaki", collection: "gear_kayaks", sheetTab: "kajaki", idHeader: "ID"},
+  {key: "kayaks", label: "Kajaki", collection: "gear_kayaks", sheetTab: "kajaki", idHeader: "ID", outOfClubTab: KAYAKS_OUT_OF_CLUB_TAB},
   {key: "paddles", label: "Wiosła", collection: "gear_paddles", sheetTab: "wiosła", idHeader: "ID"},
   {key: "lifejackets", label: "Kamizelki", collection: "gear_lifejackets", sheetTab: "kamizelki", idHeader: "ID"},
   {key: "helmets", label: "Kaski", collection: "gear_helmets", sheetTab: "kaski", idHeader: "ID"},
@@ -142,6 +152,7 @@ function buildDoc(key: string, id: string, r: Row, now: any, sheetTab: string): 
   const base = {
     isActive: true,
     gearScrapped: false,
+    outOfClub: false,
     source: {sheetTab, syncedAt: now},
     updatedAt: now,
   };
@@ -308,6 +319,7 @@ type CatSummary = {
   sheetRows: number; duplicateId: number; duplicates: DuplicateIdEntry[];
   duplicateNumber: number; duplicateNumbers: DuplicateNumberEntry[];
   newlyScrapped: number;
+  outOfClub: number;
   photosArchived: {id: string; number: string; moved: {from: string; to: string}[]}[];
   photosArchiveErrors: {id: string; number: string; message: string}[];
   photosKeptSameModel: {id: string; number: string; activeId: string; model: string}[];
@@ -426,6 +438,139 @@ export function findDuplicateNumbers(toUpsert: {id: string; row: Row}[]): Duplic
   return Array.from(groups.values()).filter((g) => g.items.length > 1);
 }
 
+// ── Ochrona unikalności ID: zezłomowane ID nie może dostać innej sztuki ───────
+// Dokumenty gear_* nigdy nie są kasowane (usunięty wiersz = gearScrapped), więc
+// Firestore jest rejestrem WSZYSTKICH kiedykolwiek użytych ID. Historia wypożyczeń,
+// przydziały basenowe, ulubione i zgłoszenia uszkodzeń są powiązane z ID — gdyby
+// nowa sztuka dostała ID usuniętej, przejęłaby jej historię (analiza 07.12.2026).
+// Ta sama sztuka wracająca pod swoim ID (np. prywatny kajak po przerwie) jest OK.
+
+/** Pola identyfikujące sztukę (producent/model itd.) — z wiersza arkusza. */
+const IDENTITY_SHEET_COLUMNS: Record<string, string[]> = {
+  kayaks: ["Producent", "Model"],
+  paddles: ["Producent", "Model"],
+  lifejackets: ["Producent", "Model"],
+  helmets: ["Producent", "Model"],
+  throwbags: ["Producent"],
+  sprayskirts: ["Producent"],
+  flotationChambers: ["Producent"],
+  wetsuits: ["typ"],
+  miscellaneous: ["Nazwa"],
+};
+/** Te same pola — z dokumentu Firestore (nazwy z buildDoc). */
+const IDENTITY_DOC_FIELDS: Record<string, string[]> = {
+  kayaks: ["brand", "model"],
+  paddles: ["brand", "model"],
+  lifejackets: ["brand", "model"],
+  helmets: ["brand", "model"],
+  throwbags: ["brand"],
+  sprayskirts: ["brand"],
+  flotationChambers: ["brand"],
+  wetsuits: ["type"],
+  miscellaneous: ["name"],
+};
+
+export type GearIdentity = {label: string; key: string};
+
+function identityOf(values: string[]): GearIdentity {
+  const parts = values.map((v) => normNullish(v)).filter(Boolean);
+  return {
+    label: parts.join(" "),
+    // porównanie odporne na wielkość liter, spacje i interpunkcję ("Rockstar 3" = "rockstar3")
+    key: parts.join("").toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""),
+  };
+}
+
+export function gearIdentityFromRow(catKey: string, row: Row): GearIdentity {
+  return identityOf((IDENTITY_SHEET_COLUMNS[catKey] || []).map((c) => row[c]));
+}
+
+export function gearIdentityFromDoc(catKey: string, doc: any): GearIdentity {
+  return identityOf((IDENTITY_DOC_FIELDS[catKey] || []).map((f) => doc?.[f]));
+}
+
+export type ScrappedGearDoc = {identity: GearIdentity; scrappedAtIso: string};
+
+export type ReusedIdError = {
+  category: string;
+  id: string;
+  rowNumber: string;
+  sheetItem: string;
+  previousItem: string;
+  scrappedAtIso: string;
+  nextFreeId: string;
+};
+
+/**
+ * Wiersze arkusza, których ID należało do USUNIĘTEJ (zezłomowanej) sztuki innego
+ * producenta/modelu → ponowne użycie ID. Gdy którakolwiek strona nie ma danych
+ * identyfikujących, nie da się rozstrzygnąć — przepuszczamy (brak fałszywych blokad).
+ * Czysta funkcja (testowalna).
+ */
+export function findReusedScrappedIds(
+  cat: {key: string; label: string},
+  toUpsert: {id: string; row: Row}[],
+  scrappedById: Map<string, ScrappedGearDoc>,
+  nextFreeId: string
+): ReusedIdError[] {
+  const out: ReusedIdError[] = [];
+  for (const {id, row} of toUpsert) {
+    const prev = scrappedById.get(id);
+    if (!prev || !prev.identity.key) continue;
+    const now = gearIdentityFromRow(cat.key, row);
+    if (!now.key || now.key === prev.identity.key) continue;
+    out.push({
+      category: cat.label,
+      id,
+      rowNumber: normNullish(row["_rowNumber"]),
+      sheetItem: now.label,
+      previousItem: prev.identity.label,
+      scrappedAtIso: prev.scrappedAtIso,
+      nextFreeId,
+    });
+  }
+  return out;
+}
+
+/**
+ * Najbliższe wolne ID = (największe liczbowe ID z bazy — łącznie z usuniętymi — i z arkusza) + 1.
+ * Luk po usuniętych sztukach celowo NIE wypełniamy: każde ID jest użyte najwyżej raz.
+ */
+export function computeNextFreeId(...idSources: Iterable<string>[]): string {
+  let max = 0;
+  for (const src of idSources) {
+    for (const raw of src) {
+      const id = normNullish(raw);
+      if (/^\d+$/.test(id)) max = Math.max(max, Number(id));
+    }
+  }
+  return String(max + 1);
+}
+
+/** Odczyt zakładki „poza klubem”. Brak zakładki = błąd (inaczej sync zezłomowałby jej sztuki). */
+async function readOutOfClubTable(sheets: GoogleSheetsProvider, spreadsheetId: string, cat: GearCategory): Promise<{headers: string[]; rows: Row[]} | null> {
+  if (!cat.outOfClubTab) return null;
+  let table;
+  try {
+    table = await sheets.readTableAsObjects({spreadsheetId, tabName: cat.outOfClubTab});
+  } catch (e: any) {
+    throw new Error(`Nie można odczytać zakładki "${cat.outOfClubTab}": ${e?.message || e}`);
+  }
+  if (table.rows.length && !table.headers.includes(cat.idHeader)) {
+    throw new Error(`Brak kolumny "${cat.idHeader}" w zakładce "${cat.outOfClubTab}"`);
+  }
+  return table;
+}
+
+/**
+ * ID obecne jednocześnie w zakładce głównej i „poza klubem” — ten sam klucz
+ * dokumentu, więc jedna z sztuk nadpisałaby drugą. Czysta funkcja (testowalna).
+ */
+export function findCrossTabDuplicateIds(mainIds: Iterable<string>, outOfClub: {id: string; row: Row}[]): {id: string; rowNumber: string}[] {
+  const main = new Set(mainIds);
+  return outOfClub.filter((x) => main.has(x.id)).map((x) => ({id: x.id, rowNumber: normNullish(x.row["_rowNumber"])}));
+}
+
 async function syncCategory(
   firestore: FirebaseFirestore.Firestore,
   sheets: GoogleSheetsProvider,
@@ -464,7 +609,12 @@ async function syncCategory(
   const duplicateId = duplicates.length;
   const duplicateNumbers = findDuplicateNumbers(toUpsert);
   const duplicateNumber = duplicateNumbers.length;
-  const sheetIds = new Set<string>(toUpsert.map((x) => x.id));
+  // Zakładka „poza klubem” (kajaki): duplikaty wewnątrz niej i z zakładką główną
+  // blokuje walidacja w run(), tu tylko pomijamy na wszelki wypadek.
+  const outTable = await readOutOfClubTable(sheets, spreadsheetId, cat);
+  const mainIds = new Set<string>(toUpsert.map((x) => x.id));
+  const outRows = outTable ? classifyGearRows(cat.key, cat.idHeader, outTable.rows).toUpsert.filter((x) => !mainIds.has(x.id)) : [];
+  const sheetIds = new Set<string>([...mainIds, ...outRows.map((x) => x.id)]);
 
   let processed = 0;
   let upserted = 0;
@@ -490,6 +640,23 @@ async function syncCategory(
 
     if (dryRun) continue;
 
+    const data = existing.has(id) ? doc : {...doc, createdAt: now};
+    batch.set(col.doc(id), data, {merge: true});
+    ops++;
+    if (ops >= 400) await flush();
+  }
+
+  // Sztuki poza klubem: pełne dane z wiersza, ale nieaktywne (ukryte, bez opłat).
+  for (const {id, row} of outRows) {
+    processed++;
+    upserted++;
+    if (dryRun) continue;
+    const doc = {
+      ...buildDoc(cat.key, id, row, now, cat.outOfClubTab as string),
+      isActive: false,
+      outOfClub: true,
+      status: "outOfClub",
+    };
     const data = existing.has(id) ? doc : {...doc, createdAt: now};
     batch.set(col.doc(id), data, {merge: true});
     ops++;
@@ -550,7 +717,7 @@ async function syncCategory(
 
   const newlyScrapped = toScrap.length;
   logger.info("gearSyncAll: category done", {key: cat.key, processed, upserted, scrapped, newlyScrapped, photosArchived: photosArchived.length, photosArchiveErrors: photosArchiveErrors.length, photosKeptSameModel: photosKeptSameModel.length, skippedNoId, skippedNotReal, duplicateId, duplicateNumber, dryRun});
-  return {key: cat.key, label: cat.label, processed, upserted, skippedNoId, skippedNotReal, scrapped, sheetRows: rows.length, duplicateId, duplicates, duplicateNumber, duplicateNumbers, newlyScrapped, photosArchived, photosArchiveErrors, photosKeptSameModel};
+  return {key: cat.key, label: cat.label, processed, upserted, skippedNoId, skippedNotReal, scrapped, sheetRows: rows.length, duplicateId, duplicates, duplicateNumber, duplicateNumbers, newlyScrapped, outOfClub: outRows.length, photosArchived, photosArchiveErrors, photosKeptSameModel};
 }
 
 export const gearSyncAllFromSheetTask: ServiceTask<Payload> = {
@@ -580,7 +747,11 @@ export const gearSyncAllFromSheetTask: ServiceTask<Payload> = {
     const kayakCat = GEAR_CATEGORIES.find((c) => c.key === "kayaks");
     if (!kayakCat) throw new Error("Brak konfiguracji kategorii kayaks");
 
+    // (c) ID usuniętej (zezłomowanej) sztuki użyte dla INNEJ sztuki → blokada
+    //     (nowa sztuka przejęłaby historię starej). Przy okazji liczymy najbliższe wolne ID.
     const duplicateIdErrors: {category: string; id: string; rowNumber: string}[] = [];
+    const reusedIdErrors: ReusedIdError[] = [];
+    const nextFreeIds: {key: string; label: string; nextFreeId: string}[] = [];
     let kayakTable: {headers: string[]; rows: Row[]} | null = null;
     for (const cat of GEAR_CATEGORIES) {
       let table;
@@ -591,11 +762,43 @@ export const gearSyncAllFromSheetTask: ServiceTask<Payload> = {
       }
       if (cat.key === "kayaks") kayakTable = table;
       if (!table.headers.includes(cat.idHeader)) continue; // brak kolumny ID — syncCategory zgłosi to później
-      const {duplicates} = classifyGearRows(cat.key, cat.idHeader, table.rows);
+      const {toUpsert, duplicates} = classifyGearRows(cat.key, cat.idHeader, table.rows);
       for (const d of duplicates) {
         duplicateIdErrors.push({category: cat.label, id: d.id, rowNumber: d.rowNumber});
       }
+      const outTable = await readOutOfClubTable(sheets, spreadsheetId, cat);
+      const outClass = outTable ? classifyGearRows(cat.key, cat.idHeader, outTable.rows) : null;
+      if (outClass) {
+        const outLabel = `${cat.label} (${cat.outOfClubTab})`;
+        for (const d of outClass.duplicates) {
+          duplicateIdErrors.push({category: outLabel, id: d.id, rowNumber: d.rowNumber});
+        }
+        for (const d of findCrossTabDuplicateIds(toUpsert.map((x) => x.id), outClass.toUpsert)) {
+          duplicateIdErrors.push({category: `${outLabel} — to ID jest też w zakładce „${cat.sheetTab}”`, id: d.id, rowNumber: d.rowNumber});
+        }
+      }
+
+      const existingSnap = await firestore.collection(cat.collection)
+        .select(...IDENTITY_DOC_FIELDS[cat.key], SCRAP_FIELD_NAME, SCRAP_AT_FIELD_NAME).get();
+      const scrappedById = new Map<string, ScrappedGearDoc>();
+      for (const d of existingSnap.docs) {
+        const x = d.data() || {};
+        if (x[SCRAP_FIELD_NAME] !== true) continue;
+        const at = x[SCRAP_AT_FIELD_NAME];
+        const scrappedAtIso = at && typeof at.toDate === "function" ? at.toDate().toISOString().slice(0, 10) : "";
+        scrappedById.set(d.id, {identity: gearIdentityFromDoc(cat.key, x), scrappedAtIso});
+      }
+      // Tylko wiersze z realną sztuką — puste wiersze z wpisanym z góry ID (przygotowane
+      // pod nowe sztuki) nie „zajmują” ID; najbliższe wolne = pierwszy taki wiersz.
+      const nextFreeId = computeNextFreeId(
+        existingSnap.docs.map((d) => d.id),
+        toUpsert.map((x) => x.id),
+        (outClass?.toUpsert || []).map((x) => x.id),
+      );
+      nextFreeIds.push({key: cat.key, label: cat.label, nextFreeId});
+      reusedIdErrors.push(...findReusedScrappedIds(cat, [...toUpsert, ...(outClass?.toUpsert || [])], scrappedById, nextFreeId));
     }
+    const nextFreeIdsText = nextFreeIds.map((n) => `${n.label} ${n.nextFreeId}`).join(" · ");
 
     const privateIssues: {id: string; reason: string}[] = [];
     for (const r of (kayakTable?.rows || [])) {
@@ -616,16 +819,21 @@ export const gearSyncAllFromSheetTask: ServiceTask<Payload> = {
       }
     }
 
-    if (duplicateIdErrors.length > 0 || privateIssues.length > 0) {
+    if (duplicateIdErrors.length > 0 || privateIssues.length > 0 || reusedIdErrors.length > 0) {
       const parts: string[] = [];
+      if (reusedIdErrors.length) {
+        parts.push("ID usuniętej sztuki użyte dla innej: " + reusedIdErrors.map((e) =>
+          `${e.category} ID ${e.id}${e.rowNumber ? ` (wiersz ${e.rowNumber})` : ""} — w arkuszu „${e.sheetItem}”, a to ID należało do „${e.previousItem}”` +
+          `${e.scrappedAtIso ? ` (usunięty ${e.scrappedAtIso})` : ""}; nadaj nowe ID: ${e.nextFreeId}`).join("; "));
+      }
       if (duplicateIdErrors.length) {
         parts.push("zduplikowane ID: " + duplicateIdErrors.map((d) => `${d.category} ID ${d.id}${d.rowNumber ? ` (wiersz ${d.rowNumber})` : ""}`).join("; "));
       }
       if (privateIssues.length) {
         parts.push("prywatne kajaki: " + privateIssues.map((i) => `${i.id} — ${i.reason}`).join("; "));
       }
-      const msg = `Sync zablokowany — ${parts.join(" | ")}. Popraw arkusz i uruchom ponownie.`;
-      ctx.logger.warn("gearSyncAll: validation error", {duplicateIdErrors, privateIssues});
+      const msg = `Sync zablokowany — ${parts.join(" | ")}. Popraw arkusz i uruchom ponownie.\n\nNajbliższe wolne ID: ${nextFreeIdsText}.`;
+      ctx.logger.warn("gearSyncAll: validation error", {duplicateIdErrors, privateIssues, reusedIdErrors});
       if (!dryRun) {
         try {
           await firestore.collection("service_reports").doc("gearSync").set({
@@ -635,6 +843,8 @@ export const gearSyncAllFromSheetTask: ServiceTask<Payload> = {
             blocked: true,
             privateKayakErrors: privateIssues,
             duplicateIdErrors,
+            reusedIdErrors,
+            nextFreeIds,
             totals: {},
             perCategory: [],
           });
@@ -642,7 +852,7 @@ export const gearSyncAllFromSheetTask: ServiceTask<Payload> = {
           ctx.logger.warn("gearSyncAll: nie udało się zapisać raportu walidacji", {message: e?.message || String(e)});
         }
       }
-      return {ok: true, message: msg, details: {validationError: true, duplicateIdErrors, privateIssues, dryRun}};
+      return {ok: true, message: msg, details: {validationError: true, duplicateIdErrors, privateIssues, reusedIdErrors, nextFreeIds, dryRun}};
     }
 
     const bucket = admin.storage().bucket() as unknown as BucketLike;
@@ -662,8 +872,9 @@ export const gearSyncAllFromSheetTask: ServiceTask<Payload> = {
         sheetRows: acc.sheetRows + s.sheetRows,
         duplicateId: acc.duplicateId + s.duplicateId,
         duplicateNumber: acc.duplicateNumber + s.duplicateNumber,
+        outOfClub: acc.outOfClub + s.outOfClub,
       }),
-      {processed: 0, upserted: 0, skippedNoId: 0, skippedNotReal: 0, scrapped: 0, sheetRows: 0, duplicateId: 0, duplicateNumber: 0}
+      {processed: 0, upserted: 0, skippedNoId: 0, skippedNotReal: 0, scrapped: 0, sheetRows: 0, duplicateId: 0, duplicateNumber: 0, outOfClub: 0}
     );
 
     ctx.logger.info("gearSyncAll: done", {...total, dryRun});
@@ -678,6 +889,7 @@ export const gearSyncAllFromSheetTask: ServiceTask<Payload> = {
           ranAt: now,
           ranBy: normNullish(payload?.requestedBy) || "system",
           hasWarnings,
+          nextFreeIds,
           totals: {
             sheetRows: total.sheetRows,
             upserted: total.upserted,
@@ -713,7 +925,7 @@ export const gearSyncAllFromSheetTask: ServiceTask<Payload> = {
     return {
       ok: true,
       message: `Gear sync done: upserted=${total.upserted}, scrapped=${total.scrapped}, duplicateId=${total.duplicateId}, dryRun=${dryRun}`,
-      details: {...total, dryRun, perCategory: summaries},
+      details: {...total, dryRun, perCategory: summaries, nextFreeIds},
     };
   },
 };

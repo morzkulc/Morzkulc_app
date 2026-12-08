@@ -8,6 +8,7 @@ import { reconcileOpeningBalanceTask } from "./tasks/reconcileOpeningBalance";
 import { eventsSyncFromSheetTask, eventsWriteToSheetTask } from "./tasks/eventsSyncFromSheet";
 import { eventsSyncCalendarTask } from "./tasks/eventsSyncCalendar";
 import { basenNotifySessionCancelledTask } from "./tasks/basenNotifySessionCancelled";
+import { basenNotifySessionConfirmedTask } from "./tasks/basenNotifySessionConfirmed";
 import { basenGrantInstructorRewardsTask } from "./tasks/basenGrantInstructorRewards";
 import { basenDecideSessionsTask } from "./tasks/basenDecideSessions";
 import { basenNotifyWaitlistPromotedTask } from "./tasks/basenNotifyWaitlistPromoted";
@@ -63,6 +64,7 @@ const tasks: ServiceTask[] = [
   eventsWriteToSheetTask,
   eventsSyncCalendarTask,
   basenNotifySessionCancelledTask,
+  basenNotifySessionConfirmedTask,
   basenGrantInstructorRewardsTask,
   basenDecideSessionsTask,
   basenNotifyWaitlistPromotedTask,

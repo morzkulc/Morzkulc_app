@@ -15,6 +15,10 @@ import {norm} from "../../modules/shared/text_utils";
  *   storage (case-insensitive) === "klub"
  *   isPrivateRentable !== true   (kajak rentable → nie naliczamy)
  *   isHalfHalf !== true          („pół na pół" → kajak klubowy, zero opłat)
+ *   gearScrapped !== true, isActive !== false
+ *                                (kajak usunięty z arkusza = zabrany z klubu; sync go
+ *                                 złomuje, ale isPrivate/storedAt zostają — bez tego
+ *                                 warunku opłata szła dalej, incydent 01.12.2026)
  *   ownerContact                 (email właściciela — użytkownik w users_active)
  *   privatesinceinclub           (data wejścia do klubu, format "YYYY-MM-DD")
  *
@@ -105,6 +109,26 @@ export function isChargeableThisMonth(privateSinceIso: string, currentMonth: str
   return currentMonth >= first;
 }
 
+/**
+ * Czy kajak w ogóle podlega opłacie za przechowywanie (niezależnie od miesiąca).
+ * Czysta funkcja — testowana w test/gear_core.test.ts.
+ */
+export function isStorageChargeEligible(kayak: any): boolean {
+  // Usunięty z arkusza → sync oznacza gearScrapped/isActive=false, ale pozostawia
+  // isPrivate i storedAt. Kajak, którego nie ma w klubie, nie może być obciążany.
+  if (kayak?.gearScrapped === true || kayak?.isActive === false) return false;
+  // storage === "Klub" (case-insensitive); pole z syncu to "storedAt", starsze "storage".
+  if (readStorage(kayak) !== "klub") return false;
+  // Kajak wypożyczalny → nie naliczamy
+  if (kayak?.isPrivateRentable === true) return false;
+  // „Pół na pół" → nigdy nie naliczamy. Decyzja użytkownika 23.09.2026: taki
+  // kajak jest traktowany jak klubowy (zero opłat), a flaga oznacza wyłącznie
+  // pierwszeństwo właściciela w realu. Siatka bezpieczeństwa na wypadek
+  // zaznaczenia w arkuszu obu kolumn naraz („Prywatny?" + „Pół na pół?").
+  if (kayak?.isHalfHalf === true) return false;
+  return true;
+}
+
 const STORAGE_CHARGES_COLLECTION = "gear_storage_charges";
 
 type ChargeOutcome = "charged" | "exempt" | "skipped" | "notEligible" | "failed";
@@ -127,23 +151,7 @@ async function processKayakChargeForMonth(args: {
   const {ctx, kayak, kayakId, month, costHours, gearVars, godzinkiVars, dryRun} = args;
 
   // --- Sprawdź warunki naliczenia ---
-
-  // storage === "Klub" (case-insensitive); pole z syncu to "storedAt", starsze "storage".
-  const storageVal = readStorage(kayak);
-  if (storageVal !== "klub") {
-    return "notEligible";
-  }
-
-  // Jeśli kajak jest wypożyczalny → nie naliczamy
-  if (kayak?.isPrivateRentable === true) {
-    return "notEligible";
-  }
-
-  // „Pół na pół" → nigdy nie naliczamy. Decyzja użytkownika 23.09.2026: taki
-  // kajak jest traktowany jak klubowy (zero opłat), a flaga oznacza wyłącznie
-  // pierwszeństwo właściciela w realu. Siatka bezpieczeństwa na wypadek
-  // zaznaczenia w arkuszu obu kolumn naraz („Prywatny?" + „Pół na pół?").
-  if (kayak?.isHalfHalf === true) {
+  if (!isStorageChargeEligible(kayak)) {
     return "notEligible";
   }
 

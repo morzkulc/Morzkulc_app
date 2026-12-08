@@ -68,6 +68,8 @@ type GearSyncReport = {
   blocked: boolean;
   privateKayakErrors: Array<{id: string; reason: string}>;
   duplicateIdErrors: Array<{category: string; id: string; rowNumber: string}>;
+  reusedIdErrors: Array<{category: string; id: string; rowNumber: string; sheetItem: string; previousItem: string; scrappedAtIso: string; nextFreeId: string}>;
+  nextFreeIds: Array<{label: string; nextFreeId: string}>;
   totals: Record<string, number>;
   perCategory: Array<{
     key: string;
@@ -325,7 +327,9 @@ export async function handleGetAdminPending(req: Request, res: Response, deps: G
           const storage = norm(kayak?.storage || kayak?.storedAt).toLowerCase();
           return {kayakDoc, kayak, storage};
         })
-        .filter(({kayak, storage}) => storage === "klub" && kayak?.isPrivateRentable !== true);
+        // Zezłomowane (usunięte z arkusza = zabrane z klubu) nie są obciążane — nie pokazujemy ich.
+        .filter(({kayak, storage}) => storage === "klub" && kayak?.isPrivateRentable !== true &&
+          kayak?.gearScrapped !== true && kayak?.isActive !== false);
 
       // Rozwiązanie właścicieli WSADOWO (batche po 30 — limit Firestore "in") zamiast
       // osobnego zapytania per kajak w pętli — N+1 przy każdym otwarciu panelu.
@@ -456,7 +460,7 @@ export async function handleGetAdminPending(req: Request, res: Response, deps: G
       // gear.syncAllFromSheet. Duplikat ID nie jest wykrywalny po fakcie w Firestore
       // (kolaps do jednego dokumentu), więc panel czyta utrwalony raport z momentu syncu.
       const emptyGearSync: GearSyncReport = {
-        hasWarnings: false, ranAt: null, blocked: false, privateKayakErrors: [], duplicateIdErrors: [], totals: {}, perCategory: [], error: null,
+        hasWarnings: false, ranAt: null, blocked: false, privateKayakErrors: [], duplicateIdErrors: [], reusedIdErrors: [], nextFreeIds: [], totals: {}, perCategory: [], error: null,
       };
       // Trzy poniższe sekcje są od siebie niezależne, a wykonywały się kolejno
       // (pozycja #3 audytu 01.09, nadal otwarta). Każda dostaje własną obietnicę,
@@ -475,6 +479,13 @@ export async function handleGetAdminPending(req: Request, res: Response, deps: G
                 d.privateKayakErrors.map((x: any) => ({id: norm(x?.id), reason: norm(x?.reason)})) : [],
               duplicateIdErrors: Array.isArray(d?.duplicateIdErrors) ?
                 d.duplicateIdErrors.map((x: any) => ({category: norm(x?.category), id: norm(x?.id), rowNumber: norm(x?.rowNumber)})) : [],
+              reusedIdErrors: Array.isArray(d?.reusedIdErrors) ?
+                d.reusedIdErrors.map((x: any) => ({
+                  category: norm(x?.category), id: norm(x?.id), rowNumber: norm(x?.rowNumber), sheetItem: norm(x?.sheetItem),
+                  previousItem: norm(x?.previousItem), scrappedAtIso: norm(x?.scrappedAtIso), nextFreeId: norm(x?.nextFreeId),
+                })) : [],
+              nextFreeIds: Array.isArray(d?.nextFreeIds) ?
+                d.nextFreeIds.map((x: any) => ({label: norm(x?.label), nextFreeId: norm(x?.nextFreeId)})) : [],
               totals: (d?.totals as Record<string, number>) || {},
               perCategory: Array.isArray(d?.perCategory) ?
                 d.perCategory

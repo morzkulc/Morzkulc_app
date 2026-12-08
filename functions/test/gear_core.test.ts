@@ -8,8 +8,8 @@ import {describe, it, expect} from "vitest";
 import {quoteKayaksCostHours} from "../src/modules/hours/hours_quote";
 import {GearVars} from "../src/modules/setup/setup_gear_vars";
 import {daysOnWaterInclusive} from "../src/modules/calendar/calendar_utils";
-import {firstChargeableMonth, isChargeableThisMonth, toYearMonth} from "../src/service/tasks/gearPrivateStorage";
-import {classifyGearRows, findDuplicateNumbers, parseSheetDate} from "../src/service/tasks/gearSyncAllFromSheet";
+import {firstChargeableMonth, isChargeableThisMonth, isStorageChargeEligible, toYearMonth} from "../src/service/tasks/gearPrivateStorage";
+import {classifyGearRows, computeNextFreeId, findCrossTabDuplicateIds, findDuplicateNumbers, findReusedScrappedIds, gearIdentityFromDoc, parseSheetDate, ScrappedGearDoc} from "../src/service/tasks/gearSyncAllFromSheet";
 
 function vars(overrides: Partial<GearVars> = {}): GearVars {
   return {
@@ -83,6 +83,27 @@ describe("firstChargeableMonth / isChargeableThisMonth", () => {
     expect(isChargeableThisMonth("2025-03-02", "2025-03")).toBe(false);
     expect(isChargeableThisMonth("2025-03-02", "2025-04")).toBe(true);
     expect(isChargeableThisMonth("2025-03-02", "2026-01")).toBe(true);
+  });
+});
+
+describe("isStorageChargeEligible", () => {
+  const base = {isPrivate: true, storedAt: "Klub", isPrivateRentable: false, isHalfHalf: false, isActive: true};
+
+  it("prywatny kajak w klubie → naliczamy", () => {
+    expect(isStorageChargeEligible(base)).toBe(true);
+    expect(isStorageChargeEligible({...base, storedAt: undefined, storage: "KLUB"})).toBe(true);
+  });
+
+  it("kajak usunięty z arkusza (zezłomowany) → NIE naliczamy (incydent 01.12.2026)", () => {
+    expect(isStorageChargeEligible({...base, gearScrapped: true, isActive: false, status: "scrapped"})).toBe(false);
+    expect(isStorageChargeEligible({...base, gearScrapped: true})).toBe(false);
+    expect(isStorageChargeEligible({...base, isActive: false})).toBe(false);
+  });
+
+  it("basen / wypożyczalny / pół na pół → NIE naliczamy", () => {
+    expect(isStorageChargeEligible({...base, storedAt: "Basen"})).toBe(false);
+    expect(isStorageChargeEligible({...base, isPrivateRentable: true})).toBe(false);
+    expect(isStorageChargeEligible({...base, isHalfHalf: true})).toBe(false);
   });
 });
 
@@ -189,5 +210,63 @@ describe("findDuplicateNumbers — różne ID, ten sam numer (ostrzeżenie, nie 
       paddle("5", "10", "E"), paddle("6", "11", "F"),
     ]);
     expect(res).toEqual([]);
+  });
+});
+
+describe("findReusedScrappedIds — ID usuniętej sztuki nie może dostać innej sztuki (07.12.2026)", () => {
+  const kayaks = {key: "kayaks", label: "Kajaki"};
+  const scrapped = new Map<string, ScrappedGearDoc>([
+    ["57", {identity: gearIdentityFromDoc("kayaks", {brand: "Eskimo", model: "Diablo"}), scrappedAtIso: "2026-11-20"}],
+    ["60", {identity: gearIdentityFromDoc("kayaks", {brand: "", model: ""}), scrappedAtIso: "2026-11-20"}],
+  ]);
+  const row = (id: string, brand: string, model: string, rowNumber = "12") =>
+    ({id, row: {"ID": id, "Producent": brand, "Model": model, "_rowNumber": rowNumber}});
+
+  it("ta sama sztuka wraca pod swoim ID → OK (wielkość liter/spacje bez znaczenia)", () => {
+    expect(findReusedScrappedIds(kayaks, [row("57", "eskimo", " Diablo ")], scrapped, "70")).toEqual([]);
+  });
+
+  it("inna sztuka pod ID usuniętej → błąd z podpowiedzią wolnego ID", () => {
+    const out = findReusedScrappedIds(kayaks, [row("57", "Pyranha", "Burn")], scrapped, "70");
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({id: "57", sheetItem: "Pyranha Burn", previousItem: "Eskimo Diablo", scrappedAtIso: "2026-11-20", nextFreeId: "70", rowNumber: "12"});
+  });
+
+  it("ID aktywnej sztuki (nie usuniętej) → nie dotyczy", () => {
+    expect(findReusedScrappedIds(kayaks, [row("10", "Pyranha", "Burn")], scrapped, "70")).toEqual([]);
+  });
+
+  it("brak danych identyfikujących po którejś stronie → nie blokujemy", () => {
+    expect(findReusedScrappedIds(kayaks, [row("60", "Pyranha", "Burn")], scrapped, "70")).toEqual([]);
+    expect(findReusedScrappedIds(kayaks, [row("57", "", "")], scrapped, "70")).toEqual([]);
+  });
+
+  it("kategoria bez modelu (Inne różne) porównuje po nazwie", () => {
+    const misc = {key: "miscellaneous", label: "Inne różne"};
+    const m = new Map<string, ScrappedGearDoc>([["3", {identity: gearIdentityFromDoc("miscellaneous", {name: "Pompka"}), scrappedAtIso: ""}]]);
+    expect(findReusedScrappedIds(misc, [{id: "3", row: {"Id": "3", "Nazwa": "Pompka"}}], m, "4")).toEqual([]);
+    expect(findReusedScrappedIds(misc, [{id: "3", row: {"Id": "3", "Nazwa": "Linka"}}], m, "4")).toHaveLength(1);
+  });
+});
+
+describe("computeNextFreeId — najwyższe użyte ID (także usunięte) + 1, bez wypełniania luk", () => {
+  it("bierze maksimum z bazy i z arkusza", () => {
+    expect(computeNextFreeId(["1", "2", "69"], ["5", "70"])).toBe("71");
+    expect(computeNextFreeId(["1", "69"], ["5"])).toBe("70");
+  });
+  it("luki po usuniętych nie są wypełniane", () => {
+    expect(computeNextFreeId(["1", "3"], ["1"])).toBe("4");
+  });
+  it("pusta kategoria → 1; nieliczbowe i puste ID ignorowane", () => {
+    expect(computeNextFreeId([], [])).toBe("1");
+    expect(computeNextFreeId(["abc", ""], [" 7 "])).toBe("8");
+  });
+});
+
+describe("findCrossTabDuplicateIds — to samo ID w „kajaki” i „kajaki poza klubem”", () => {
+  it("wykrywa ID obecne w obu zakładkach", () => {
+    const out = [{id: "57", row: {"ID": "57", "_rowNumber": "2"}}, {id: "64", row: {"ID": "64", "_rowNumber": "3"}}];
+    expect(findCrossTabDuplicateIds(["1", "64"], out)).toEqual([{id: "64", rowNumber: "3"}]);
+    expect(findCrossTabDuplicateIds(["1"], out)).toEqual([]);
   });
 });

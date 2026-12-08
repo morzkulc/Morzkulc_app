@@ -158,7 +158,8 @@ export function createAdminPendingModule({ id, type, label, defaultRoute, order,
         // Sekcja: sync sprzętu ZABLOKOWANY (duplikaty ID / prywatne kajaki bez maila/daty) — najwyższy priorytet.
         const dupErrors = gearSync.duplicateIdErrors || [];
         const privErrors = gearSync.privateKayakErrors || [];
-        if (gearSync.blocked && (dupErrors.length || privErrors.length)) {
+        const reusedErrors = gearSync.reusedIdErrors || [];
+        if (gearSync.blocked && (dupErrors.length || privErrors.length || reusedErrors.length)) {
           html += `<div style="border:1px solid #c0392b;border-left:4px solid #c0392b;border-radius:8px;padding:12px;margin-bottom:20px;background:rgba(192,57,43,0.08);">`;
           html += `<h3 style="margin:0 0 6px;">⛔ Sync sprzętu zablokowany — popraw dane w arkuszu</h3>`;
           html += `<p class="hint" style="margin:0 0 8px;">Dopóki poniższe błędy nie zostaną poprawione, synchronizacja sprzętu nie zapisuje zmian.</p>`;
@@ -170,6 +171,14 @@ export function createAdminPendingModule({ id, type, label, defaultRoute, order,
             }
             html += `</ul>`;
           }
+          if (reusedErrors.length) {
+            html += `<div style="margin-bottom:6px;"><strong>ID usuniętej sztuki użyte dla innej (nowa sztuka przejęłaby historię starej):</strong></div>`;
+            html += `<ul style="margin:0 0 8px;padding-left:18px;">`;
+            for (const e of reusedErrors) {
+              html += `<li style="font-size:13px;">${escapeHtml(e.category)} — ID <strong>${escapeHtml(e.id)}</strong>${e.rowNumber ? ` (wiersz ${escapeHtml(e.rowNumber)})` : ""}: w arkuszu „${escapeHtml(e.sheetItem)}”, a to ID należało do „${escapeHtml(e.previousItem)}”${e.scrappedAtIso ? ` (usunięty ${escapeHtml(formatDatePL(e.scrappedAtIso))})` : ""} → nadaj nowe ID <strong>${escapeHtml(e.nextFreeId)}</strong></li>`;
+            }
+            html += `</ul>`;
+          }
           if (privErrors.length) {
             html += `<div style="margin-bottom:6px;"><strong>Prywatne kajaki — braki danych:</strong></div>`;
             html += `<ul style="margin:0;padding-left:18px;">`;
@@ -177,6 +186,10 @@ export function createAdminPendingModule({ id, type, label, defaultRoute, order,
               html += `<li style="font-size:13px;">${escapeHtml(e.id)} — ${escapeHtml(e.reason)}</li>`;
             }
             html += `</ul>`;
+          }
+          const nextIds = gearSync.nextFreeIds || [];
+          if (nextIds.length) {
+            html += `<p class="hint" style="margin:8px 0 0;">Najbliższe wolne ID: ${nextIds.map((x) => `${escapeHtml(x.label)} <strong>${escapeHtml(x.nextFreeId)}</strong>`).join(" · ")}</p>`;
           }
           html += `</div>`;
         }
