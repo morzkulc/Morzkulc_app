@@ -156,6 +156,21 @@ export function sessionLight(resultPln: number, seasonNetPln: number, v: Finance
   return "red";
 }
 
+/**
+ * Ile jeszcze osób musi się zapisać, żeby termin RUSZYŁ (światło ≠ czerwone) —
+ * widok dla wszystkich (11.12.2026), bez kwot. Każda dodatkowa osoba ≈ cena jednej
+ * godziny basenowej (karnet/godziny bez wpłaty wnoszą mniej — liczba jest szacunkiem,
+ * jak „do zera ok. N godz.” w Finansach). null = nie da się policzyć (cena ≤ 0).
+ */
+export function peopleToStart(resultPln: number, seasonNetPln: number, v: FinanceVars, entryPricePln: number, cap = 200): number | null {
+  if (sessionLight(resultPln, seasonNetPln, v) !== "red") return 0;
+  if (!(entryPricePln > 0)) return null;
+  for (let n = 1; n <= cap; n++) {
+    if (sessionLight(resultPln + n * entryPricePln, seasonNetPln, v) !== "red") return n;
+  }
+  return null;
+}
+
 export function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }

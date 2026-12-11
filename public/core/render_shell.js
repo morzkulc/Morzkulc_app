@@ -7,6 +7,7 @@ import { formatFreeText, isUrlOnly } from "/core/text_format.js";
 import { renderClubBadgeHtml } from "/core/club_badges.js";
 import { escapeHtml, escapeAttr } from "/core/html_utils.js";
 import { checkBirthDateClient } from "/core/birth_date.js";
+import { basenProgressHtml, bindBasenShare } from "/core/basen_progress.js";
 import { formatDatePL, buildKayakTitle, formatShortDate, countReservationDays, pluralizeDays, formatPoints } from "/core/format_utils.js";
 
 export function spinnerHtml(text = "Morzkulc myśli") {
@@ -608,10 +609,11 @@ function renderHomeProfile({ viewEl, ctx }) {
       ${dash.isKandydat ? `
       <div class="profileBlock">
         <h3 class="profileBlockTitle">Staż kandydacki</h3>
-        <div class="stazVal"><strong id="profileStazEarned">…</strong> z ${KANDYDAT_STAZ_TARGET_HOURS} h</div>
+        ${stazPeriodHtml(ctx?.session)}
+        <div class="stazVal"><strong id="profileStazEarned">…</strong> z ${stazTargetHours(ctx?.session)} h</div>
         <div class="stazProgress"><div class="stazBar" id="profileStazBar" style="width:0%"></div></div>
         <p class="stazRemaining" id="profileStazRemaining">…</p>
-        <p class="muted stazHint">Liczy się suma godzinek wypracowanych w czasie stażu — niezależnie od bieżącego salda (sprzęt możesz wypożyczać na bieżąco).</p>
+        <p class="muted stazHint">Staż jest zaliczony po minimum ${Number(ctx?.session?.staz?.minMonths) || KANDYDAT_STAZ_MIN_MONTHS} miesiącach od miesiąca wpisowego i wypracowaniu wymaganych godzinek. Liczy się suma godzinek wypracowanych w czasie stażu — niezależnie od bieżącego salda (sprzęt możesz wypożyczać na bieżąco).</p>
       </div>
 
       <div class="profileBlock">
@@ -763,17 +765,24 @@ function renderHomeProfile({ viewEl, ctx }) {
           }
           if (dash.isKandydat && stazEarnedEl) {
             const earned = Math.max(0, Number(data?.earnedApprovedTotal ?? 0));
-            const target = KANDYDAT_STAZ_TARGET_HOURS;
+            const target = stazTargetHours(ctx?.session);
+            const period = stazPeriod(ctx?.session);
             const barEl = viewEl.querySelector("#profileStazBar");
             const remEl = viewEl.querySelector("#profileStazRemaining");
             stazEarnedEl.textContent = String(earned);
             if (barEl) barEl.style.width = Math.max(0, Math.min(100, Math.round((earned / target) * 100))) + "%";
             if (remEl) {
-              if (earned >= target) {
-                remEl.textContent = `✓ Staż zaliczony — wypracowano wymagane ${target} h.`;
+              const hoursOk = earned >= target;
+              if (hoursOk && period?.met) {
+                remEl.textContent = `✓ Staż zaliczony — minął minimalny okres i wypracowano wymagane ${target} h.`;
                 remEl.classList.add("stazDone");
               } else {
-                remEl.textContent = `Brakuje ${target - earned} h do zaliczenia stażu.`;
+                const parts = [];
+                parts.push(hoursOk ? `✓ Wypracowano wymagane ${target} h.` : `Brakuje ${target - earned} h.`);
+                if (!period) parts.push("Brak daty wpisowego w arkuszu — nie można policzyć okresu stażu.");
+                else if (!period.met) parts.push(`Minimalny okres stażu mija: ${period.endLabel}.`);
+                else parts.push("✓ Minimalny okres stażu minął.");
+                remEl.textContent = parts.join(" ");
                 remEl.classList.remove("stazDone");
               }
             }
@@ -1378,7 +1387,18 @@ async function renderHomeBasenCalendar(containerEl, ctx, isKursant) {
       `;
     }
 
+    // Najbliższy planowany (niekursowy) termin — pasek „brakuje N osób” dla wszystkich (11.12.2026).
+    const nextPlanned = isKursant ? null : sessions
+      .filter((s) => !s.isPast && s.outcome === "planned" && !s.kurs && s.brakujeOsob !== null && s.brakujeOsob !== undefined)
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)))[0] || null;
+    const progressHtml = nextPlanned ? `
+      <div class="basenHomeProgress" data-home-progress-date="${escapeAttr(nextPlanned.date)}">
+        <div class="basenHomeProgressTitle">Najbliższy basen: ${escapeHtml(formatDatePL(nextPlanned.date))}</div>
+        ${basenProgressHtml(nextPlanned, { share: true })}
+      </div>` : "";
+
     containerEl.innerHTML = `
+      ${progressHtml}
       <div class="basenCalLegend">
         <span class="basenCalLegendItem">${HOME_BASEN_POOL_ICON_SVG} Basen</span>
         <span class="basenCalLegendItem">${HOME_BASEN_SAUNA_ICON_SVG} Sauna</span>
@@ -1401,6 +1421,10 @@ async function renderHomeBasenCalendar(containerEl, ctx, isKursant) {
 
     bindNav();
     bindDayClicks();
+    if (nextPlanned) {
+      bindBasenShare(containerEl, new Map([[nextPlanned.id, nextPlanned]]));
+      containerEl.querySelector("[data-home-progress-date]")?.addEventListener("click", () => goToSessionCard(nextPlanned.date));
+    }
   }
 
   draw();
@@ -1952,6 +1976,40 @@ function formatContribDate(raw) {
 // Kandydat ma w trakcie stażu wypracować tę liczbę godzinek (suma zarobionych,
 // niezależnie od bieżącego salda). Po jej osiągnięciu staż uznajemy za zaliczony.
 const KANDYDAT_STAZ_TARGET_HOURS = 20;
+// Minimalny okres stażu w miesiącach, liczony od miesiąca wpisowego (fallback; wartość z SETUP: staz_min_miesiecy).
+const KANDYDAT_STAZ_MIN_MONTHS = 6;
+
+function stazTargetHours(session) {
+  const n = Number(session?.staz?.targetHours);
+  return Number.isFinite(n) && n > 0 ? n : KANDYDAT_STAZ_TARGET_HOURS;
+}
+
+/**
+ * Okres stażu: początek = miesiąc wpisowego (admin.entryFeePaidAt "YYYY-MM"),
+ * koniec minimalnego okresu = początek + staz_min_miesiecy. Dokładność do miesiąca.
+ * null, gdy brak daty wpisowego.
+ */
+export function stazPeriod(session, now = new Date()) {
+  const m = /^(\d{4})-(\d{2})$/.exec(String(session?.entryFeePaidAt || "").trim());
+  if (!m) return null;
+  const minN = Number(session?.staz?.minMonths);
+  const minMonths = Number.isFinite(minN) && minN >= 0 ? minN : KANDYDAT_STAZ_MIN_MONTHS;
+  const startIdx = Number(m[1]) * 12 + (Number(m[2]) - 1);
+  const endIdx = startIdx + minMonths;
+  const nowIdx = now.getFullYear() * 12 + now.getMonth();
+  const label = (idx) => `${HOME_BASEN_POLISH_MONTHS[idx % 12]} ${Math.floor(idx / 12)}`;
+  return { startLabel: label(startIdx), endLabel: label(endIdx), minMonths, met: nowIdx >= endIdx };
+}
+
+function stazPeriodHtml(session) {
+  const p = stazPeriod(session);
+  if (!p) {
+    return `<div class="mentorRow"><span class="mentorRole">Początek stażu</span><span class="mentorName">brak daty wpisowego w arkuszu</span></div>`;
+  }
+  return `
+        <div class="mentorRow"><span class="mentorRole">Początek stażu</span><span class="mentorName">${escapeHtml(p.startLabel)}</span></div>
+        <div class="mentorRow"><span class="mentorRole">Minimalny okres (${p.minMonths} mies.) mija</span><span class="mentorName">${escapeHtml(p.endLabel)}${p.met ? " ✓" : ""}</span></div>`;
+}
 
 function roleKeyToLabel(roleKey, roleMappings) {
   const k = String(roleKey || "").trim();

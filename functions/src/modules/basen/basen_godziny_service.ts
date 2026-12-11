@@ -27,7 +27,7 @@ export interface BasenGodzinyRecord {
   product?: BasenProduct;
   unitPricePln?: number;
   amountPln?: number;
-  validUntil?: string; // karnet: koniec ważności (regulamin § 3 pkt 3)
+  validUntil?: string; // karnet / godziny bez wpłaty: koniec ważności (RRRR-MM-DD)
   // Blokada/zwrot: wartość godziny basenowej w zł (FIFO z zakupów).
   valuePln?: number;
   performedBy: string;
@@ -199,10 +199,25 @@ export async function grantInstructorReward(
   return ref.id;
 }
 
-/** Opis wpisu w historii godzin basenowych: „Ręczne dodanie 2 godzin basenowych”. */
-export function manualExtraReason(amount: number, note: string): string {
+/** Opis wpisu w historii godzin basenowych: „Ręczne dodanie 2 godzin basenowych — … (ważne do 31.03.2028)”. */
+export function manualExtraReason(amount: number, note: string, validUntil?: string): string {
   const base = `Ręczne dodanie ${amount} ${amount === 1 ? "godziny basenowej" : "godzin basenowych"}`;
-  return note ? `${base} — ${note}` : base;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(validUntil || ""));
+  const valid = m ? ` (ważne do ${m[3]}.${m[2]}.${m[1]})` : "";
+  return `${note ? `${base} — ${note}` : base}${valid}`;
+}
+
+/**
+ * Domyślna ważność godzin bez wpłaty: koniec KOLEJNEGO sezonu (decyzja 11.12.2026) =
+ * basen_koniec_sezonu z SETUP + 1 rok. "" gdy w SETUP brak końca sezonu.
+ */
+export function defaultExtraValidUntil(seasonEnd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(seasonEnd || ""));
+  if (!m) return "";
+  const year = Number(m[1]) + 1;
+  // 29.02 → 28.02 w roku nieprzestępnym.
+  const day = m[2] === "02" && m[3] === "29" && !(year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)) ? "28" : m[3];
+  return `${year}-${m[2]}-${day}`;
 }
 
 /**
@@ -212,7 +227,7 @@ export function manualExtraReason(amount: number, note: string): string {
  */
 export async function addManualExtraBasenGodziny(
   db: FirebaseFirestore.Firestore,
-  args: {uid: string; amount: number; note: string; performedBy: string}
+  args: {uid: string; amount: number; note: string; performedBy: string; validUntil?: string}
 ): Promise<string> {
   const now = admin.firestore.FieldValue.serverTimestamp();
   const ref = db.collection(COLLECTION).doc();
@@ -222,7 +237,8 @@ export async function addManualExtraBasenGodziny(
     type: "manual_extra",
     amount: args.amount,
     unitPricePln: 0,
-    reason: manualExtraReason(args.amount, args.note),
+    reason: manualExtraReason(args.amount, args.note, args.validUntil),
+    ...(args.validUntil ? {validUntil: args.validUntil} : {}),
     performedBy: args.performedBy,
     createdAt: now,
     updatedAt: now,

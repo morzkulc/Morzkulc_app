@@ -84,6 +84,7 @@ import {handleTestAccountRole} from "./api/testAccountRoleHandler";
 import {handleEventInterestToggle} from "./api/eventInterestToggleHandler";
 import {handleGetEventInterests} from "./api/getEventInterestsHandler";
 import {getServiceConfig} from "./service/service_config";
+import {FUNCTION_ROLES_FIX_STEPS} from "./service/tasks/usersSyncFunctionRolesFromSetup";
 import {parseSchoolYear, getKursWypozyczaFlag, getKursWindowEndSuffix} from "./modules/equipment/bundle/gear_bundle_service";
 
 setGlobalOptions({region: "us-central1"});
@@ -882,7 +883,10 @@ function buildAppsScriptSyncSummary(taskId: string, details: any): string {
   const n = (v: any) => (v === null || v === undefined ? "0" : String(v));
   switch (taskId) {
   case "setup.syncFromSheet":
-    return `Ustawienia zsynchronizowane.\nModuły: ${n(d.modules)} · zmienne (członkowie): ${n(d.varsMembers)} · zmienne (sprzęt): ${n(d.varsGear)}.`;
+    return `Ustawienia zsynchronizowane.\nModuły: ${n(d.modules)} · zmienne (członkowie): ${n(d.varsMembers)} · zmienne (sprzęt): ${n(d.varsGear)}.` +
+      (Array.isArray(d.functionRoleProblems) && d.functionRoleProblems.length ?
+        `\n\nUWAGA: konta funkcyjne (prezes / skarbnik / sprzetowiec / szkoleniowiec) NIE zostaną zmienione:\n${d.functionRoleProblems.map((r: string) => `- ${r}`).join("\n")}\n\n${FUNCTION_ROLES_FIX_STEPS.join("\n")}` :
+        "");
   case "users.syncFieldsFromSheet":
     return `Dane członków zsynchronizowane.\nSprawdzono: ${n(d.found)} · zaktualizowano: ${n(d.patched)} · bez zmian: ${n(d.unchanged)}.` +
       (Number(d.roleStatusChanged) > 0 ? `\nZmiany ról/statusów: ${n(d.roleStatusChanged)} — przetwarzane w tle.` : "") +

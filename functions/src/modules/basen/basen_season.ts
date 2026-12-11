@@ -1,6 +1,6 @@
 import * as admin from "firebase-admin";
 import {BasenEnrollment, BasenSession, BasenSessionFinal, BasenVars, isSessionCancelled, sessionDecisionMs, todayIso} from "./basen_service";
-import {Light, round2, seasonOf, sessionLight, sessionMoney} from "./basen_finance";
+import {Light, peopleToStart, round2, seasonOf, sessionLight, sessionMoney} from "./basen_finance";
 
 /**
  * Sezon basenowy w jednym miejscu: status i wynik każdego terminu, wynik netto
@@ -24,6 +24,7 @@ export interface SeasonSessionRow {
   costPln: number;
   resultPln: number;
   light: Light | null; // tylko planned — prognoza decyzji
+  peopleToStart: number | null; // tylko planned — ile osób brakuje, żeby termin ruszył (0 = rusza)
   decisionAtMs: number;
   kurs: boolean; // termin z pulą kursancką — opłacany przez kurs, poza wynikiem sezonu
   payment: {status: "invoice" | "cash"; date: string | null} | null; // rozliczenie z basenem; null = do rozliczenia
@@ -108,6 +109,7 @@ export function computeSeason(
       sauna: cancelled ? 0 : fin ? fin.sauna : activeParticipants(list, "SAUNA"),
       ...money,
       light: null,
+      peopleToStart: null,
       decisionAtMs: sessionDecisionMs(s, vars.basen_okno_anulowania_h),
       kurs: Object.values(s.slots || {}).some((sl) => sl?.reservedSpots?.restrictedToKursant === true),
       payment: s.payment?.status ? {status: s.payment.status, date: s.payment.date || null} : null,
@@ -118,7 +120,9 @@ export function computeSeason(
   const netPln = round2(counted.reduce((sum, r) => sum + r.resultPln, 0));
   const fv = {koszt_terminu: vars.basen_koszt_terminu, max_strata_terminu: vars.basen_max_strata_terminu, budzet_sezonu: vars.basen_budzet_sezonu};
   for (const r of rows) {
-    if (r.outcome === "planned") r.light = r.kurs ? "green" : sessionLight(r.resultPln, netPln, fv);
+    if (r.outcome !== "planned") continue;
+    r.light = r.kurs ? "green" : sessionLight(r.resultPln, netPln, fv);
+    r.peopleToStart = r.kurs ? 0 : peopleToStart(r.resultPln, netPln, fv, vars.basen_cena_za_godzine);
   }
 
   const key = seasonOf(today).key;

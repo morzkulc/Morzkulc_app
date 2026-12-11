@@ -3,6 +3,7 @@ import {ServiceTask} from "../types";
 import {GoogleSheetsProvider} from "../providers/googleSheetsProvider";
 import {getServiceConfig} from "../service_config";
 import {normNullish} from "../../modules/shared/text_utils";
+import {validateFunctionRoleVars} from "./usersSyncFunctionRolesFromSetup";
 
 /**
  * Task: setup.syncFromSheet
@@ -340,6 +341,15 @@ export const setupSyncFromSheetTask: ServiceTask<Payload> = {
       updatedBy: who,
     });
 
+    // Walidacja funkcji od razu — wynik w oknie arkusza (11.12.2026: wcześniej tylko mail,
+    // a okno mówiło „zsynchronizowane”). Job poniżej waliduje ponownie i wysyła mail.
+    let functionRoleProblems: string[] = [];
+    try {
+      functionRoleProblems = (await validateFunctionRoleVars(firestore, membersVars as any)).reasons;
+    } catch (e: any) {
+      logger.warn("setupSyncFromSheet: function roles validation failed", {message: e?.message});
+    }
+
     // Po sync setup wyzwól sync funkcyjnych ról (idempotentny no-op jeśli nic się nie zmieniło)
     const jobId = `setup-fn-roles:${Date.now()}`;
     await firestore.collection("service_jobs").doc(jobId).set({
@@ -365,6 +375,7 @@ export const setupSyncFromSheetTask: ServiceTask<Payload> = {
         varsBasen: Object.keys(basenVars).length,
         varsGodzinki: Object.keys(godzinkiVars).length,
         varsKurs: Object.keys(kursVars).length,
+        functionRoleProblems,
       },
     };
   },

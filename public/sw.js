@@ -14,7 +14,7 @@
  * Stary cache jest automatycznie czyszczony w activate.
  */
 
-const CACHE_VERSION = "mxd00noh";
+const CACHE_VERSION = "mxixdcgo";
 const STATIC_CACHE  = `morzkulc-static-${CACHE_VERSION}`;
 
 // Pliki precachowane przy instalacji SW
@@ -50,6 +50,7 @@ const PRECACHE_URLS = [
   "/core/cockpit_size.js",
   "/core/club_badges.js",
   "/core/date_range_calendar.js",
+  "/core/basen_progress.js",
   "/styles/base.css",
   "/styles/dashboard.css",
   "/styles/gear.css",

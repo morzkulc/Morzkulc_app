@@ -1,7 +1,7 @@
 import type {Request, Response} from "express";
 import {resolveBasenAdminGrant, getBasenVars} from "../modules/basen/basen_service";
 import {listPendingOrders} from "../modules/basen/basen_orders";
-import {computeBasenGodzinyBalance, BasenGodzinyRecord} from "../modules/basen/basen_godziny_service";
+import {computeBasenGodzinyBalance, BasenGodzinyRecord, defaultExtraValidUntil} from "../modules/basen/basen_godziny_service";
 import {normNullish} from "../modules/shared/text_utils";
 import {fullName, nickname, isRegistered} from "../modules/shared/user_display";
 import {effectiveRoleKey} from "../modules/users/member_standing";
@@ -141,6 +141,8 @@ export async function handleGetBasenAdminGodzinyUsers(req: Request, res: Respons
           karnet5Godzinki: vars.basen_karnet_5_godzinki,
           karnet10Godzinki: vars.basen_karnet_10_godzinki,
         },
+        // Domyślna ważność godzin bez wpłaty — koniec kolejnego sezonu (11.12.2026).
+        extraValidUntil: defaultExtraValidUntil(vars.basen_koniec_sezonu),
       });
     } catch (err) {
       const e = err as {message?: string};

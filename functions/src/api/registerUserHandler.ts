@@ -571,7 +571,10 @@ export async function handleRegisterUser(req: Request, res: Response, deps: Regi
       let openingEmailCollision = false;
 
       // ✅ validate if client attempts profile update
-      const ageLimits = (await getAppVars(db)).ageLimits;
+      const appVars = await getAppVars(db);
+      const ageLimits = appVars.ageLimits;
+      // Staż kandydacki (od miesiąca wpisowego): min. okres + wymagane godzinki — z SETUP.
+      const staz = {minMonths: appVars.candidateMinMonths, targetHours: appVars.candidateTargetHours};
       const todayIso = todayWarsawIso();
       const validation = validateIncomingProfile(incomingProfile, ageLimits, todayIso);
       if (!validation.ok) {
@@ -834,6 +837,7 @@ export async function handleRegisterUser(req: Request, res: Response, deps: Regi
           firstName: normalizeStr(mergedProfile.firstName) || null,
           contributionsPaidUntil: (data as any).admin?.contributions ?? null,
           entryFeePaidAt: (data as any).admin?.entryFeePaidAt ?? null,
+          staz,
           mentor: (data as any).admin?.mentor ?? null,
           basenInstructor: (data as any).admin?.basenInstructor === true,
           szkoleniowiec,
@@ -1002,6 +1006,7 @@ export async function handleRegisterUser(req: Request, res: Response, deps: Regi
         firstName: normalizeStr(incomingProfile.firstName) || null,
         contributionsPaidUntil: docToCreate.admin?.contributions ?? null,
         entryFeePaidAt: docToCreate.admin?.entryFeePaidAt ?? null,
+        staz,
         mentor: docToCreate.admin?.mentor ?? null,
         basenInstructor: docToCreate.admin?.basenInstructor === true,
         szkoleniowiec,

@@ -40,20 +40,76 @@ function operatorHandle(email: string): string {
   return localPart.replace(/\./g, "-");
 }
 
+/**
+ * Jak naprawić niezgodność funkcji (11.12.2026 — mail i okno arkusza mówiły tylko „popraw setup”).
+ * Wspólne dla maila do admina i podsumowania „sync setup” w arkuszu App_SETUP.
+ */
+export const FUNCTION_ROLES_FIX_STEPS: string[] = [
+  "Jak naprawić:",
+  "1. Funkcję pełni już ktoś inny (np. po wyborach)? W arkuszu App_SETUP, zakładka Vars_MEMBERS, wpisz w zmiennej tej funkcji (prezes / skarbnik / sprzetowiec / szkoleniowiec) e-mail nowej osoby. Funkcja nieobsadzona — zostaw komórkę pustą.",
+  "2. Każda osoba wpisana w funkcji musi mieć w arkuszu członków w kolumnie „rola” wartość „zarząd” i konto w aplikacji (zalogować się choć raz). Po zmianie ról: arkusz członków → menu Morzkulc → „sync członkowie”.",
+  "3. Na koniec: App_SETUP → menu Morzkulc → „sync setup”.",
+  "Jedna osoba może pełnić tylko jedną funkcję; jeden adres w komórce.",
+];
+
 function buildAdminAlertBody(reasons: string[]): string {
   return [
     "Cześć,",
     "",
-    "Próba sync setup wykryła niezgodność. Sync NIE został wykonany —",
-    "żadne konta funkcyjne nie zostały zmienione.",
+    "Sync setup zapisał ustawienia, ale konta funkcyjne (prezes / skarbnik /",
+    "sprzetowiec / szkoleniowiec) NIE zostały zmienione — wykryto niezgodność.",
     "",
     "Wykryte problemy:",
     ...reasons.map((r) => `- ${r}`),
     "",
-    "Popraw arkusz setup i ponów sync.",
+    ...FUNCTION_ROLES_FIX_STEPS,
     "",
     "— Automat SKK",
   ].join("\n");
+}
+
+/**
+ * Walidacja zmiennych funkcji z setup/vars_members: format, rozłączność, rola zarządu.
+ * Zwraca listę problemów (pusta = OK) i docelowe e-maile.
+ */
+export async function validateFunctionRoleVars(
+  firestore: FirebaseFirestore.Firestore,
+  vars: Record<string, any>
+): Promise<{reasons: string[]; targets: Record<FunctionRoleKey, string>}> {
+  const targets: Record<FunctionRoleKey, string> = {sprzetowiec: "", szkoleniowiec: "", skarbnik: "", prezes: ""};
+  const parseErrors: string[] = [];
+  for (const role of ROLE_KEYS) {
+    const parsed = parseSingleEmail(vars?.[role]?.value);
+    if (!parsed.ok) parseErrors.push(`Funkcja „${role}”: ${parsed.reason}`);
+    else targets[role] = parsed.email;
+  }
+
+  const emailToRoles: Record<string, FunctionRoleKey[]> = {};
+  for (const role of ROLE_KEYS) {
+    const email = targets[role];
+    if (!email) continue;
+    (emailToRoles[email] = emailToRoles[email] || []).push(role);
+  }
+  const conflictReasons = Object.entries(emailToRoles)
+    .filter(([, roles]) => roles.length > 1)
+    .map(([email, roles]) => `"${email}" jest wpisany w kilku funkcjach: ${roles.join(", ")}`);
+
+  const zarzadReasons: string[] = [];
+  if (Object.values(targets).some(Boolean)) {
+    const usersSnap = await firestore.collection("users_active").where("role_key", "==", "rola_zarzad").get();
+    const zarzadEmails = new Set<string>();
+    usersSnap.forEach((d) => {
+      const e = String((d.data() as any)?.email || "").toLowerCase();
+      if (e) zarzadEmails.add(e);
+    });
+    for (const role of ROLE_KEYS) {
+      const email = targets[role];
+      if (email && !zarzadEmails.has(email)) {
+        zarzadReasons.push(`Funkcja „${role}” = "${email}" — ta osoba nie ma w aplikacji roli „zarząd” (albo nie ma konta)`);
+      }
+    }
+  }
+  return {reasons: [...parseErrors, ...conflictReasons, ...zarzadReasons], targets};
 }
 
 function buildAdminOnboardingBody(
@@ -235,65 +291,23 @@ export const usersSyncFunctionRolesFromSetupTask: ServiceTask<Payload> = {
       adminActionEmail,
     });
 
-    // 2) Parsuj wartości per rola
-    const targets: Record<FunctionRoleKey, string> = {
-      sprzetowiec: "",
-      szkoleniowiec: "",
-      skarbnik: "",
-      prezes: "",
-    };
-    const parseErrors: string[] = [];
-    for (const role of ROLE_KEYS) {
-      const parsed = parseSingleEmail(vars?.[role]?.value);
-      if (!parsed.ok) {
-        parseErrors.push(`Zmienna "${role}": ${parsed.reason}`);
-      } else {
-        targets[role] = parsed.email;
-      }
-    }
-
-    // 3) Walidacja krzyżowa: rozłączność
-    const emailToRoles: Record<string, FunctionRoleKey[]> = {};
-    for (const role of ROLE_KEYS) {
-      const email = targets[role];
-      if (!email) continue;
-      emailToRoles[email] = emailToRoles[email] || [];
-      emailToRoles[email].push(role);
-    }
-    const conflicts = Object.entries(emailToRoles).filter(([, roles]) => roles.length > 1);
-    const conflictReasons = conflicts.map(
-      ([email, roles]) => `"${email}" jest w wielu funkcjach: ${roles.join(", ")}`
-    );
-
-    // 4) Walidacja: rola_zarzad w users_active (pole role_key)
-    const allEmails = Array.from(new Set(Object.values(targets).filter(Boolean)));
-    const missingZarzad: string[] = [];
-    if (allEmails.length > 0) {
-      const usersSnap = await firestore
-        .collection("users_active")
-        .where("role_key", "==", "rola_zarzad")
-        .get();
-      const zarzadEmails = new Set<string>();
-      usersSnap.forEach((d) => {
-        const e = String((d.data() as any)?.email || "").toLowerCase();
-        if (e) zarzadEmails.add(e);
-      });
-      for (const email of allEmails) {
-        if (!zarzadEmails.has(email)) missingZarzad.push(email);
-      }
-    }
-    const zarzadReasons = missingZarzad.map(
-      (e) => `"${e}" nie ma roli "rola_zarzad" w users_active`
-    );
-
-    const allReasons = [...parseErrors, ...conflictReasons, ...zarzadReasons];
+    // 2–4) Format, rozłączność, rola zarządu (validateFunctionRoleVars — też w sync setup).
+    const {reasons: allReasons, targets} = await validateFunctionRoleVars(firestore, vars);
     if (allReasons.length > 0) {
       logger.error("syncFunctionRoles: validation FAILED", {reasons: allReasons});
-      if (!dryRun) {
+      // Job z ok:false jest ponawiany (backoff, do 5 prób) — bez tego ten sam mail
+      // przychodził przy każdej próbie. Ten sam zestaw problemów: max 1 mail na 24 h.
+      const alertRef = firestore.collection("service_state").doc("function_roles_alert");
+      const alertKey = allReasons.join("|");
+      const lastAlert = (await alertRef.get()).data() as any;
+      const lastMs = lastAlert?.sentAt?.toMillis ? lastAlert.sentAt.toMillis() : 0;
+      const duplicate = lastAlert?.key === alertKey && Date.now() - lastMs < 24 * 60 * 60 * 1000;
+      if (!dryRun && !duplicate) {
         try {
+          await alertRef.set({key: alertKey, sentAt: admin.firestore.FieldValue.serverTimestamp()});
           await workspace.sendGenericEmail(
             adminActionEmail,
-            "[Morzkulc][BŁĄD] Konflikt w setup — funkcje nie są rozłączne",
+            "[Morzkulc][BŁĄD] Funkcje w setup — konta funkcyjne nie zmienione (instrukcja w treści)",
             buildAdminAlertBody(allReasons)
           );
         } catch (e: any) {

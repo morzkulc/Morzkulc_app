@@ -1,7 +1,7 @@
 import type {Request, Response} from "express";
 import {resolveBasenAdminGrant, getBasenVars} from "../modules/basen/basen_service";
 import {adminAddBasenGodziny, addManualExtraBasenGodziny, getBasenGodzinyRecords, computeBasenGodzinyBalance} from "../modules/basen/basen_godziny_service";
-import {BasenProduct} from "../modules/basen/basen_finance";
+import {BasenProduct, warsawTodayIso} from "../modules/basen/basen_finance";
 import {getKarnetEligibility, adminAddKarnet} from "../modules/basen/basen_orders";
 import {effectiveRoleKey} from "../modules/users/member_standing";
 
@@ -69,6 +69,16 @@ export async function handleBasenAdminAddGodziny(req: Request, res: Response, de
       if (/\/godziny\/extra\/?$/.test(String(req.path || ""))) {
         const amount = Number(body.amount);
         const note = String(body.note || "").trim().slice(0, 200);
+        // Ważność (11.12.2026): domyślnie koniec kolejnego sezonu; opiekun może zmienić.
+        const validUntil = String(body.validUntil || "").trim();
+        if (validUntil && (!/^\d{4}-\d{2}-\d{2}$/.test(validUntil) || Number.isNaN(Date.parse(`${validUntil}T12:00:00Z`)))) {
+          res.status(400).json({error: "Data ważności musi mieć format RRRR-MM-DD."});
+          return;
+        }
+        if (validUntil && validUntil < warsawTodayIso()) {
+          res.status(400).json({error: "Data ważności nie może być w przeszłości."});
+          return;
+        }
         if (!targetUid) {
           res.status(400).json({error: "Brakuje userUid."});
           return;
@@ -82,7 +92,7 @@ export async function handleBasenAdminAddGodziny(req: Request, res: Response, de
           res.status(400).json({error: "Użytkownik nie istnieje."});
           return;
         }
-        const recordId = await addManualExtraBasenGodziny(deps.db, {uid: targetUid, amount, note, performedBy: adminUid});
+        const recordId = await addManualExtraBasenGodziny(deps.db, {uid: targetUid, amount, note, performedBy: adminUid, validUntil: validUntil || undefined});
         const newBalance = computeBasenGodzinyBalance(await getBasenGodzinyRecords(deps.db, targetUid));
         res.status(200).json({ok: true, recordId, newBalance});
         return;

@@ -1114,3 +1114,17 @@ button.basenClaimTagBtn:disabled {
   gap: 6px;
   align-items: center;
 }
+
+/* ─── Pasek „brakuje N osób do uruchomienia” (11.12.2026) ─── */
+.basenProgress { margin: 4px 0 10px; }
+.basenProgressText { font-size: 14px; margin-bottom: 6px; }
+.basenProgressTrack { height: 10px; border-radius: 999px; background: var(--border, rgba(127,127,127,.25)); overflow: hidden; }
+.basenProgressFill { height: 100%; border-radius: 999px; transition: width .4s ease; }
+.basenProgress--low .basenProgressFill { background: var(--danger, #ef4444); }
+.basenProgress--mid .basenProgressFill { background: #f59e0b; }
+.basenProgress--ok .basenProgressFill { background: var(--ok, #22c55e); }
+.basenProgress--ok .basenProgressText { color: var(--ok, #22c55e); font-weight: 600; }
+.basenProgressFoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.basenProgressHint { font-size: 12px; color: var(--text-muted); }
+.basenHomeProgress { margin-bottom: 12px; }
+.basenHomeProgressTitle { font-weight: 600; margin-bottom: 4px; }

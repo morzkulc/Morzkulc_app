@@ -42,6 +42,10 @@ export type AppVars = {
   duesTreasurerAlertDays: number;
   /** Ile dni przed końcem opłaconego okresu przypomnienie dla chętnych (skladki_dni_przypomnienia). */
   duesReminderDays: number;
+  /** Staż kandydacki: minimalny okres w miesiącach od miesiąca wpisowego (staz_min_miesiecy). */
+  candidateMinMonths: number;
+  /** Staż kandydacki: wymagana suma wypracowanych godzinek (staz_godzinki). */
+  candidateTargetHours: number;
 };
 
 function getVar(doc: AppVarsDoc | null, key: string): any {
@@ -90,6 +94,8 @@ export async function getAppVars(db: FirebaseFirestore.Firestore): Promise<AppVa
     },
     duesTreasurerAlertDays: toNumber(getVar(raw, "skladki_dni_alert_skarbnik"), 3),
     duesReminderDays: toNumber(getVar(raw, "skladki_dni_przypomnienia"), 14),
+    candidateMinMonths: toNumber(getVar(raw, "staz_min_miesiecy"), 6),
+    candidateTargetHours: toNumber(getVar(raw, "staz_godzinki"), 20),
   };
 }
 

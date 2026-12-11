@@ -2,6 +2,7 @@
 import { apiGetJson, apiPostJson } from "/core/api_client.js";
 import { renderRegulaminHtml } from "/modules/basen_regulamin.js";
 import { formatNrb } from "/core/format_utils.js";
+import { basenProgressHtml, bindBasenShare } from "/core/basen_progress.js";
 
 const NAV_BACK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>`;
 const NAV_HOME_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>`;
@@ -326,7 +327,8 @@ function formatDecisionAt(ms) {
   return `${days[d.getDay()]} ${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}, ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-// Status terminu dla członków — bez kwot i bez progu liczby osób (decyzja 01.11.2026).
+// Status terminu dla członków — bez kwot. Od 11.12.2026 dodatkowo pasek „brakuje N osób”
+// (basenProgressHtml) zamiast samej liczby zapisów.
 function renderSessionStatusHtml(s) {
   if (s.outcome === "cancelled") {
     return s.cancelReason === "frekwencja"
@@ -335,6 +337,10 @@ function renderSessionStatusHtml(s) {
   }
   if (s.outcome === "confirmed") {
     return `<div class="basenSessionStatus basenSessionStatus--ok">Odbędzie się ✓ · zapisy: ${esc(s.zapisy)}</div>`;
+  }
+  // Liczbę zapisów pokazuje pasek postępu (basenProgressHtml) — tu sama data decyzji.
+  if (s.brakujeOsob !== null && s.brakujeOsob !== undefined && !s.kurs && s.decisionAtMs) {
+    return `<div class="basenSessionStatus basenSessionStatus--pending">Decyzja: ${esc(formatDecisionAt(s.decisionAtMs))}</div>`;
   }
   const decision = s.decisionAtMs ? ` · decyzja: ${esc(formatDecisionAt(s.decisionAtMs))}` : "";
   return `<div class="basenSessionStatus basenSessionStatus--pending">Zapisy: <strong>${esc(s.zapisy)}</strong>${decision}</div>`;
@@ -354,6 +360,7 @@ function renderSessionCard(s, ctx, canEnroll) {
         <div class="basenCardDate">${esc(formatDate(s.date))}</div>
       </div>
       ${renderSessionStatusHtml(s)}
+      ${basenProgressHtml(s, { share: true })}
       ${s.notes && !isCancelled ? `<div class="basenCardNotes">${esc(s.notes)}</div>` : ""}
       ${slotsHtml ? `<div class="basenSlotGrid">${slotsHtml}</div>` : ""}
     </div>
@@ -432,6 +439,7 @@ async function renderSessionsView(innerEl, ctx, canEnroll, { keepScroll = false 
     // Delegacja zdarzeń bindowana RAZ w render() (patrz bindSessionActionsDelegation) —
     // tu tylko odświeżamy dane, które ten jeden nasłuchiwacz czyta przy każdym kliknięciu.
     innerEl._basenSessions = sessions;
+    bindBasenShare(innerEl, new Map(sessions.map((s) => [s.id, s])));
     if (scrollY !== null) window.scrollTo(0, scrollY);
     else scrollToHomeTarget(innerEl);
   } catch (e) {
@@ -1444,15 +1452,17 @@ function openAddGodzinyModal(innerEl, ctx, user, onSaved, pricing) {
   document.body.style.overflow = "hidden";
 }
 
-// Ekstra godziny basenowe (bez wpłaty, 0 zł) dla dowolnego użytkownika — w „Moje konto”
-// wpis „Ręczne dodanie N godzin basenowych”.
+// Godziny basenowe bez wpłaty (0 zł) dla dowolnego zarejestrowanego — np. instruktorzy
+// szkoleniówki (11.12.2026: powód + ważność, domyślnie do końca kolejnego sezonu).
+// W „Moje konto” wpis „Ręczne dodanie N godzin basenowych — … (ważne do …)”.
+let extraValidUntilDefault = "";
 function renderAddExtraModalHtml() {
   return `
     <div id="basenAddExtraModal" class="basenModal hidden" aria-hidden="true">
       <div class="basenModalBackdrop" data-basen-modal-close="addExtra"></div>
-      <div class="basenModalCard" role="dialog" aria-modal="true" aria-label="Ekstra godziny basenowe">
+      <div class="basenModalCard" role="dialog" aria-modal="true" aria-label="Godziny basenowe bez wpłaty">
         <div class="basenModalTop">
-          <div class="basenModalTitle">Ekstra godziny basenowe</div>
+          <div class="basenModalTitle">Godziny basenowe bez wpłaty</div>
           <button type="button" class="basenModalClose" data-basen-modal-close="addExtra" aria-label="Zamknij">✕</button>
         </div>
         <div class="basenModalBody">
@@ -1467,10 +1477,21 @@ function renderAddExtraModalHtml() {
             <input type="number" id="agkAmount" min="1" max="100" step="1" placeholder="np. 2" />
           </div>
           <div class="row">
-            <label for="agkNote">Uwagi (opcjonalnie, widoczne w historii)</label>
-            <input type="text" id="agkNote" maxlength="200" placeholder="np. ratownik 12.11" />
+            <label for="agkKind">Powód</label>
+            <select id="agkKind">
+              <option value="instruktor">Instruktor — szkoleniówka</option>
+              <option value="inne">Inne (opisz w uwagach)</option>
+            </select>
           </div>
-          <div class="basenHint">Bez wpłaty. Wpis pojawi się w „Moje konto” tej osoby.</div>
+          <div class="row">
+            <label for="agkNote">Uwagi (widoczne w historii)</label>
+            <input type="text" id="agkNote" maxlength="150" placeholder="np. szkoleniówka 2025/26" />
+          </div>
+          <div class="row">
+            <label for="agkValid">Ważne do</label>
+            <input type="date" id="agkValid" />
+          </div>
+          <div class="basenHint">Bez wpłaty (0 zł) — nie liczy się do przychodu basenu. Wpis pojawi się w „Moje konto” tej osoby.</div>
           <div id="agkErr" class="err hidden"></div>
         </div>
         <div class="basenModalActions">
@@ -1493,6 +1514,8 @@ function openAddExtraModal(innerEl, ctx, presetUser, onSaved) {
   const selectedEl = modal.querySelector("[data-agk-selected]");
   const amountEl = modal.querySelector("#agkAmount");
   const noteEl = modal.querySelector("#agkNote");
+  const kindEl = modal.querySelector("#agkKind");
+  const validEl = modal.querySelector("#agkValid");
   const errEl = modal.querySelector("#agkErr");
   const submitBtn = modal.querySelector("#agkSubmitBtn");
 
@@ -1533,6 +1556,8 @@ function openAddExtraModal(innerEl, ctx, presetUser, onSaved) {
   resultsEl.innerHTML = "";
   amountEl.value = "";
   noteEl.value = "";
+  kindEl.value = "instruktor";
+  validEl.value = extraValidUntilDefault || "";
   showErr("");
   submitBtn.disabled = false;
   submitBtn.textContent = "Dopisz";
@@ -1548,13 +1573,17 @@ function openAddExtraModal(innerEl, ctx, presetUser, onSaved) {
     const amount = Number(amountEl.value);
     if (!selected) return showErr("Wybierz osobę.");
     if (!Number.isInteger(amount) || amount < 1 || amount > 100) return showErr("Podaj liczbę całkowitą godzin basenowych od 1 do 100.");
+    const extraNote = noteEl.value.trim();
+    if (kindEl.value === "inne" && !extraNote) return showErr("Przy powodzie „Inne” opisz powód w uwagach.");
+    if (!validEl.value) return showErr("Podaj datę ważności.");
+    const fullNote = kindEl.value === "instruktor" ? `Instruktor szkoleniówki${extraNote ? ` — ${extraNote}` : ""}` : extraNote;
     submitBtn.disabled = true;
     submitBtn.textContent = "Zapisuję…";
     try {
       const res = await apiPostJson({
         url: GODZINY_EXTRA_URL,
         idToken: ctx.idToken,
-        body: { userUid: selected.userUid, amount, note: noteEl.value.trim() || undefined },
+        body: { userUid: selected.userUid, amount, note: fullNote || undefined, validUntil: validEl.value },
       });
       modal.classList.add("hidden");
       modal.setAttribute("aria-hidden", "true");
@@ -1564,7 +1593,7 @@ function openAddExtraModal(innerEl, ctx, presetUser, onSaved) {
         okEl.textContent = `Dopisano ${amount} h basenowych — ${userLabel(selected)}${typeof res?.newBalance === "number" ? ` (saldo: ${res.newBalance} h)` : ""}.`;
         okEl.classList.remove("hidden");
       }
-      if (onSaved) await onSaved(selected.userUid, res?.newBalance);
+      if (onSaved) await onSaved(selected.userUid, res?.newBalance, selected);
     } catch (e) {
       showErr(e?.message || "Nie udało się dopisać godzin basenowych.");
       submitBtn.disabled = false;
@@ -1645,17 +1674,20 @@ function renderGodzinyRow(u) {
   const name = esc(u.userName || u.userNick || u.userEmail || u.userUid);
   const nickLine = (u.userNick && u.userName) ? `<div class="basenHint">${esc(u.userNick)}</div>` : "";
   const balCls = u.balance > 0 ? "basenGodzinyBalance" : "basenGodzinyBalanceZero";
+  const balTxt = typeof u.balance === "number" ? `${u.balance} h` : "—";
+  const inactiveLine = u.inactive ? `<div class="basenHint">nieaktywny w basenie (4 mies.)</div>` : "";
   return `
     <div class="basenGodzinyRow" data-uid="${esc(u.userUid)}">
       <div class="basenGodzinyRowInfo">
         <div>${name}</div>
         ${nickLine}
         <div class="basenHint">${esc(u.userEmail || "")}</div>
+        ${inactiveLine}
       </div>
-      <div class="${balCls}">${u.balance} h</div>
+      <div class="${balCls}">${balTxt}</div>
       <div class="basenGodzinyRowActions">
         <button type="button" class="ghost small basenAddGodzinyBtn" data-uid="${esc(u.userUid)}">Dopisz godziny basenowe</button>
-        <button type="button" class="ghost small basenAddExtraBtn" data-uid="${esc(u.userUid)}">Ekstra godziny</button>
+        <button type="button" class="ghost small basenAddExtraBtn" data-uid="${esc(u.userUid)}">Bez wpłaty</button>
         <button type="button" class="ghost small basenShowHistoryBtn" data-uid="${esc(u.userUid)}">Pokaż historię</button>
       </div>
     </div>
@@ -1743,25 +1775,38 @@ async function renderPaymentsTab(innerEl, ctx) {
     rows = Array.isArray(data?.rows) ? data.rows : [];
     pricing = data?.pricing || null;
     pendingOrders = Array.isArray(data?.pendingOrders) ? data.pendingOrders : [];
+    extraValidUntilDefault = String(data?.extraValidUntil || "");
   } catch (e) {
     innerEl.innerHTML = `<div class="err">${esc(e?.message || "Nie udało się pobrać listy użytkowników.")}</div>`;
     return;
   }
 
   const byUid = new Map(rows.map((u) => [u.userUid, u]));
+  // Osoby spoza listy aktywnych, znalezione wyszukiwarką (balance null, inactive).
+  const otherByUid = new Map();
+  const lookupUser = (uid) => byUid.get(uid) || otherByUid.get(uid);
+  const promoteUser = (user, newBalance) => {
+    if (typeof newBalance === "number") user.balance = newBalance;
+    if (user.inactive) {
+      user.inactive = false;
+      otherByUid.delete(user.userUid);
+      byUid.set(user.userUid, user);
+      rows.push(user);
+    }
+  };
 
   const draw = () => {
     innerEl.innerHTML = `
       ${renderPendingOrdersHtml(pendingOrders)}
-      <div class="basenAttendeesGroupTitle" style="margin-top:12px;">Ekstra godziny basenowe</div>
-      <div class="basenHint">Bez wpłaty, np. za ratownika.</div>
-      <button type="button" class="ghost small" id="extraAddOpenBtn" style="margin-top:6px;">Dopisz ekstra godziny</button>
+      <div class="basenAttendeesGroupTitle" style="margin-top:12px;">Godziny bez wpłaty</div>
+      <div class="basenHint">Dla dowolnej zarejestrowanej osoby — np. instruktorzy szkoleniówki. Bez fikcyjnych płatności.</div>
+      <button type="button" class="primary small" id="extraAddOpenBtn" style="margin-top:6px;">Dodaj godziny bez wpłaty</button>
       <div id="extraAddResult" class="basenHint hidden"></div>
       <div class="row" style="margin-top:12px;">
         <label for="paymentsSearch">Szukaj</label>
         <input type="text" id="paymentsSearch" placeholder="mail, nazwisko, ksywka" autocomplete="off" />
       </div>
-      <div class="basenHint">Osoby aktywne w basenie w ostatnich 4 miesiącach.</div>
+      <div class="basenHint">Lista: osoby aktywne w basenie w ostatnich 4 miesiącach. Wyszukiwanie obejmuje też pozostałych zarejestrowanych.</div>
       <div id="paymentsSummary" class="hint" style="margin:8px 0;"></div>
       <div id="paymentsContent"></div>
       ${renderAddGodzinyModalHtml()}
@@ -1770,8 +1815,15 @@ async function renderPaymentsTab(innerEl, ctx) {
     `;
 
     // Po dopisaniu odśwież saldo na liście (osoba spoza listy pojawi się po ponownym wejściu).
-    const onExtraSaved = async (uid, newBalance) => {
-      const user = byUid.get(uid);
+    const onExtraSaved = async (uid, newBalance, picked) => {
+      let user = lookupUser(uid);
+      // Osoba spoza listy aktywnych — od razu dopisana do listy (wcześniej dopiero po ponownym wejściu).
+      if (!user && picked) user = { userUid: picked.userUid, userName: picked.userName, userNick: picked.userNick, userEmail: picked.userEmail, balance: null, inactive: true };
+      if (user && user.inactive && typeof newBalance === "number") {
+        promoteUser(user, newBalance);
+        innerEl.querySelector("#paymentsSearch")?.dispatchEvent(new Event("input"));
+        return;
+      }
       if (user && typeof newBalance === "number") {
         user.balance = newBalance;
         innerEl.querySelector("#paymentsSearch")?.dispatchEvent(new Event("input"));
@@ -1785,33 +1837,49 @@ async function renderPaymentsTab(innerEl, ctx) {
     const summaryEl = innerEl.querySelector("#paymentsSummary");
     const contentEl = innerEl.querySelector("#paymentsContent");
 
+    const matches = (u, q) =>
+      String(u.userEmail || "").toLowerCase().includes(q) ||
+      String(u.userName || "").toLowerCase().includes(q) ||
+      String(u.userNick || "").toLowerCase().includes(q);
+
     const renderList = () => {
       const q = searchEl.value.trim().toLowerCase();
-      const filtered = q
-        ? rows.filter((u) =>
-            String(u.userEmail || "").toLowerCase().includes(q) ||
-            String(u.userName || "").toLowerCase().includes(q) ||
-            String(u.userNick || "").toLowerCase().includes(q))
-        : rows;
+      const filtered = q ? rows.filter((u) => matches(u, q)) : rows;
 
       const withHours = filtered.filter((u) => u.balance > 0);
       const withoutHours = filtered.filter((u) => u.balance <= 0);
 
-      summaryEl.textContent = `Razem ${filtered.length} · z godzinami ${withHours.length} · bez ${withoutHours.length}`;
+      // Pozostali zarejestrowani (spoza aktywnych 4 mies.) — tylko przy wyszukiwaniu (11.12.2026).
+      if (q && !allUsersCache) {
+        apiGetJson({ url: `${GODZINY_USERS_URL}?scope=all`, idToken: ctx.idToken })
+          .then((d) => { allUsersCache = Array.isArray(d?.rows) ? d.rows : []; renderList(); })
+          .catch(() => { allUsersCache = []; });
+      }
+      const others = q && allUsersCache
+        ? allUsersCache.filter((u) => !byUid.has(u.userUid) && matches(u, q)).slice(0, 20)
+          .map((u) => otherByUid.get(u.userUid) || { ...u, balance: null, inactive: true })
+        : [];
+      others.forEach((u) => otherByUid.set(u.userUid, u));
+
+      summaryEl.textContent = `Razem ${filtered.length} · z godzinami ${withHours.length} · bez ${withoutHours.length}${others.length ? ` · spoza listy ${others.length}` : ""}`;
 
       let html = "";
       html += `<div class="basenAttendeesGroupTitle">Mają godziny basenowe</div>`;
       html += `<div class="basenGodzinyList">${withHours.length ? withHours.map(renderGodzinyRow).join("") : `<div class="basenHint">Brak.</div>`}</div>`;
       html += `<div class="basenAttendeesGroupTitle" style="margin-top:14px;">Brak godzin basenowych</div>`;
       html += `<div class="basenGodzinyList">${withoutHours.length ? withoutHours.map(renderGodzinyRow).join("") : `<div class="basenHint">Brak.</div>`}</div>`;
+      if (q) {
+        html += `<div class="basenAttendeesGroupTitle" style="margin-top:14px;">Pozostali zarejestrowani</div>`;
+        html += `<div class="basenGodzinyList">${others.length ? others.map(renderGodzinyRow).join("") : `<div class="basenHint">${allUsersCache ? "Brak." : "Ładowanie…"}</div>`}</div>`;
+      }
       contentEl.innerHTML = html;
 
       contentEl.querySelectorAll(".basenAddGodzinyBtn").forEach((btn) => {
         btn.addEventListener("click", () => {
-          const user = byUid.get(btn.getAttribute("data-uid"));
+          const user = lookupUser(btn.getAttribute("data-uid"));
           if (!user) return;
           openAddGodzinyModal(innerEl, ctx, user, async (newBalance) => {
-            if (typeof newBalance === "number") user.balance = newBalance;
+            promoteUser(user, newBalance);
             renderList();
           }, pricing);
         });
@@ -1819,14 +1887,14 @@ async function renderPaymentsTab(innerEl, ctx) {
 
       contentEl.querySelectorAll(".basenAddExtraBtn").forEach((btn) => {
         btn.addEventListener("click", () => {
-          const user = byUid.get(btn.getAttribute("data-uid"));
+          const user = lookupUser(btn.getAttribute("data-uid"));
           if (user) openAddExtraModal(innerEl, ctx, user, onExtraSaved);
         });
       });
 
       contentEl.querySelectorAll(".basenShowHistoryBtn").forEach((btn) => {
         btn.addEventListener("click", () => {
-          const user = byUid.get(btn.getAttribute("data-uid"));
+          const user = lookupUser(btn.getAttribute("data-uid"));
           if (!user) return;
           openGodzinyHistoryModal(innerEl, ctx, user);
         });

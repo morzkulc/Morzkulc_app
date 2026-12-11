@@ -162,6 +162,9 @@ export async function handleGetBasenSessions(req: Request, res: Response, deps: 
           outcome: row?.outcome || "planned",
           cancelReason: row?.cancelReason || null,
           zapisy: row?.zapisy ?? 0,
+          // Ile osób brakuje do uruchomienia (planned; bez kwot). null = brak danych.
+          brakujeOsob: row?.outcome === "planned" ? row.peopleToStart : null,
+          kurs: row?.kurs === true,
           decisionAtMs: row?.decisionAtMs || 0,
           slots,
         };
