@@ -359,6 +359,7 @@ export interface SimpleAttendee {
   displayLabel: string; // ksywka, a jak brak to imię+nazwisko — NIGDY oba naraz (prosta lista)
   type: EnrollmentType;
   instructorUid: string | null;
+  kayakId: string | null; // 11.12.2026: kajak widoczny przy każdym uczestniku (etykieta w handlerze)
 }
 
 /**
@@ -404,6 +405,7 @@ export async function getAttendeesBySessionSlot(
       displayLabel: nicknameByUid.get(e.userUid) || e.userDisplayName,
       type: e.type,
       instructorUid: e.instructorUid || null,
+      kayakId: e.kayakId || null,
     });
     byKey.set(key, list);
   }
@@ -1313,15 +1315,12 @@ export async function resolveKayakLabel(db: FirebaseFirestore.Firestore, kayakId
   return kayakBaseLabel(snap.data(), kayakId);
 }
 
-// Krótka wersja (model, kolor, nr) — bez marki, bez słowa "Kajak" — do listy
-// uczestników na karcie slotu, gdzie ma się zmieścić w jednym wierszu na mobile
-// (kontener obcina resztę wielokropkiem, patrz .basenOwnKayakTag w basen.css).
-function kayakCompactLabel(k: any, fallbackId: string): string {
-  const model = norm(k?.model);
-  const color = norm(k?.color);
+/** Etykieta kajaka na liście uczestników (decyzja 11.12.2026): „Machete 65 (nr 18)”. */
+function kayakListLabel(k: any, fallbackId: string): string {
   const number = norm(k?.number);
-  const parts = [model, color, number ? `nr ${number}` : ""].filter(Boolean);
-  return parts.join(", ") || fallbackId;
+  const model = norm(k?.model);
+  if (model && number) return `${model} (nr ${number})`;
+  return model || (number ? `nr ${number}` : fallbackId);
 }
 
 // Pełna i krótka etykieta w JEDNYM odczycie dokumentu — używane tam, gdzie oba
@@ -1335,8 +1334,8 @@ function kayakCompactLabel(k: any, fallbackId: string): string {
 export async function resolveKayakLabelsBulk(
   db: FirebaseFirestore.Firestore,
   kayakIds: string[]
-): Promise<Map<string, {full: string; compact: string}>> {
-  const out = new Map<string, {full: string; compact: string}>();
+): Promise<Map<string, {full: string; list: string}>> {
+  const out = new Map<string, {full: string; list: string}>();
   const ids = Array.from(new Set(kayakIds.filter((id) => id && id !== "PRIVATE")));
   if (!ids.length) return out;
 
@@ -1345,11 +1344,11 @@ export async function resolveKayakLabelsBulk(
   for (const snap of snaps) {
     const id = snap.id;
     if (!snap.exists) {
-      out.set(id, {full: `Kajak (nr ${id})`, compact: `Kajak ${id}`});
+      out.set(id, {full: `Kajak (nr ${id})`, list: `Kajak ${id}`});
       continue;
     }
     const data = snap.data();
-    out.set(id, {full: kayakBaseLabel(data, id), compact: kayakCompactLabel(data, id)});
+    out.set(id, {full: kayakBaseLabel(data, id), list: kayakListLabel(data, id)});
   }
   return out;
 }

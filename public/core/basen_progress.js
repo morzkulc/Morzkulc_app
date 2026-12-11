@@ -10,6 +10,18 @@ function osob(n) {
   return "osób";
 }
 
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+// „czw 11.12, 15:00” — moment decyzji o terminie.
+function decisionLabel(ms) {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const days = ["nd", "pon", "wt", "śr", "czw", "pt", "sob"];
+  return `${days[d.getDay()]} ${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}, ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
 function shortDate(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
   if (!m) return { label: String(iso || ""), weekdayIn: "" };
@@ -24,7 +36,7 @@ export function basenShareText(s) {
   const url = `${location.origin}/`;
   return n > 0
     ? `Brakuje jeszcze ${n} ${osob(n)}, żeby basen ${d.weekdayIn} ${d.label} się odbył! Zapisz się w aplikacji klubowej: ${url}`
-    : `Basen ${d.weekdayIn} ${d.label} rusza — dołącz! Zapisz się w aplikacji klubowej: ${url}`;
+    : `Na basen ${d.weekdayIn} ${d.label} jest już komplet chętnych do uruchomienia — dołącz! Zapisz się w aplikacji klubowej: ${url}`;
 }
 
 /**
@@ -32,16 +44,33 @@ export function basenShareText(s) {
  * opts.share — przycisk „📣 Udostępnij” (data-basen-share="<sessionId>").
  */
 export function basenProgressHtml(s, opts = {}) {
-  if (!s || s.outcome !== "planned" || s.kurs || s.isPast) return "";
+  if (!s || s.kurs || s.isPast) return "";
+  // Po decyzji „confirmed” — pełny zielony pasek (wizualnie inny niż szary „próg osiągnięty”).
+  if (s.outcome === "confirmed") {
+    const n = Math.max(0, Number(s.zapisy || 0));
+    return `
+    <div class="basenProgress basenProgress--confirmed">
+      <div class="basenProgressText" title="Zapisanych: ${n}">✅ POTWIERDZONY</div>
+      <div class="basenProgressTrack"><div class="basenProgressFill" style="width:100%"></div></div>
+    </div>`;
+  }
+  if (s.outcome !== "planned") return "";
   const missing = s.brakujeOsob;
   if (missing === null || missing === undefined) return "";
   const zapisy = Math.max(0, Number(s.zapisy || 0));
   const goal = zapisy + Math.max(0, Number(missing));
   const pct = goal > 0 ? Math.min(100, Math.round((zapisy / goal) * 100)) : 100;
+  // „ok” = próg osiągnięty, ale PRZED decyzją — pasek szary (11.12.2026), zielony dopiero po potwierdzeniu.
   const level = missing <= 0 ? "ok" : pct >= 50 ? "mid" : "low";
+  // UWAGA (11.12.2026, zgłoszenie opiekuna basenu): przed decyzją NIGDY „rusza” —
+  // to tylko prognoza; termin potwierdza dopiero basen.decideSessions o godzinie decyzji.
+  const decision = decisionLabel(s.decisionAtMs);
   const text = missing <= 0
-    ? `✅ Basen rusza! Zapisanych ${zapisy} — próg osiągnięty`
+    ? `🎯 Próg osiągnięty — zapisanych ${zapisy}`
     : `Zapisanych ${zapisy} · brakuje jeszcze <strong>${escapeHtml(String(missing))}</strong> ${osob(missing)}`;
+  const hint = missing <= 0
+    ? `Decyzja${decision ? ` ${decision}` : " przed terminem"} — termin zostanie potwierdzony, jeśli do tego czasu liczba zapisów nie spadnie.`
+    : `Decyzja${decision ? ` ${decision}` : " przed terminem"}. Namów znajomych — im więcej osób, tym pewniejszy basen.`;
   const share = opts.share
     ? `<button type="button" class="ghost small basenProgressShare" data-basen-share="${escapeHtml(s.id)}">📣 Udostępnij</button>`
     : "";
@@ -52,7 +81,7 @@ export function basenProgressHtml(s, opts = {}) {
         <div class="basenProgressFill" style="width:${pct}%"></div>
       </div>
       <div class="basenProgressFoot">
-        <span class="basenProgressHint">${missing <= 0 ? "Jeśli nikt się nie wypisze." : "Namów znajomych — im więcej osób, tym pewniejszy basen."}</span>
+        <span class="basenProgressHint">${escapeHtml(hint)}</span>
         ${share}
       </div>
     </div>`;

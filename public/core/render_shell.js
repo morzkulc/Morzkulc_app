@@ -1389,7 +1389,7 @@ async function renderHomeBasenCalendar(containerEl, ctx, isKursant) {
 
     // Najbliższy planowany (niekursowy) termin — pasek „brakuje N osób” dla wszystkich (11.12.2026).
     const nextPlanned = isKursant ? null : sessions
-      .filter((s) => !s.isPast && s.outcome === "planned" && !s.kurs && s.brakujeOsob !== null && s.brakujeOsob !== undefined)
+      .filter((s) => !s.isPast && !s.kurs && (s.outcome === "confirmed" || (s.outcome === "planned" && s.brakujeOsob !== null && s.brakujeOsob !== undefined)))
       .sort((a, b) => String(a.date).localeCompare(String(b.date)))[0] || null;
     const progressHtml = nextPlanned ? `
       <div class="basenHomeProgress" data-home-progress-date="${escapeAttr(nextPlanned.date)}">

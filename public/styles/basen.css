@@ -273,23 +273,32 @@ button.basenBtnAccent:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap; /* 11.12.2026: zawsze jedna linia — imię i kajak obcinane wielokropkiem */
+  min-width: 0;
 }
-
-/* Własny kajak przy własnym wierszu na liście uczestników — obcinany wielokropkiem
-   zamiast zawijany, żeby priorytetowo zmieścić się w jednym wierszu obok imienia na
-   wąskim ekranie (numer w skróconej etykiecie jest więc "opcjonalny" właśnie przez
-   to obcięcie, nie przez logikę backendu). */
-.basenOwnKayakTag {
-  color: var(--text-muted, #888);
-  font-size: 11px;
-  font-style: italic;
+.basenAttendeeRow > .basenAttendeeTag { flex: 0 0 auto; white-space: nowrap; }
+.basenAttendeeName {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
-  max-width: 55%;
 }
+/* Kajak uczestnika — wyrównany do prawej, oddaje miejsce imieniu, obcinany jako pierwszy. */
+.basenAttendeeKayak {
+  flex: 1 1 0;
+  min-width: 5.2em; /* „nr 12 …” / „bez kajaka” zawsze czytelne */
+  margin-left: auto;
+  text-align: right;
+  font-size: 11px;
+  font-style: italic;
+  color: var(--text-muted, #888);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.basenAttendeeKayak--mine { color: var(--ok, #22c55e); font-weight: 600; font-style: normal; }
+.basenAttendeeKayak--none { opacity: 0.7; }
 
 .basenAttendeeDivider {
   height: 1px;
@@ -1122,9 +1131,35 @@ button.basenClaimTagBtn:disabled {
 .basenProgressFill { height: 100%; border-radius: 999px; transition: width .4s ease; }
 .basenProgress--low .basenProgressFill { background: var(--danger, #ef4444); }
 .basenProgress--mid .basenProgressFill { background: #f59e0b; }
-.basenProgress--ok .basenProgressFill { background: var(--ok, #22c55e); }
-.basenProgress--ok .basenProgressText { color: var(--ok, #22c55e); font-weight: 600; }
+/* Próg osiągnięty, czeka na decyzję — przydymiony zielony (to tylko prognoza). */
+.basenProgress--ok .basenProgressFill { background: repeating-linear-gradient(135deg, rgba(34, 197, 94, 0.32) 0 6px, rgba(34, 197, 94, 0.14) 6px 12px); box-shadow: inset 0 0 0 1px rgba(34, 197, 94, 0.45); }
+.basenProgress--ok .basenProgressText { color: var(--text); font-weight: 600; }
+/* Po decyzji — potwierdzony: pełny zielony. */
+.basenProgress--confirmed .basenProgressFill { background: var(--ok, #22c55e); }
+.basenProgress--confirmed .basenProgressText { color: var(--ok, #22c55e); font-weight: 600; }
 .basenProgressFoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
 .basenProgressHint { font-size: 12px; color: var(--text-muted); }
 .basenHomeProgress { margin-bottom: 12px; }
 .basenHomeProgressTitle { font-weight: 600; margin-bottom: 4px; }
+
+/* „Czeka na decyzję” — ramka tylko wokół napisu, wyśrodkowana, kolor informacyjny (11.12.2026). */
+.basenSessionStatus--awaiting {
+  text-align: center;
+  margin: 6px 0 10px;
+}
+.basenAwaitingBadge {
+  display: inline-block;
+  border: 1.5px solid rgba(59, 130, 246, 0.55);
+  background: rgba(59, 130, 246, 0.08);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+/* Potwierdzony termin — cała karta w jasnozielonej (nie jaskrawej) ramce (11.12.2026). */
+.basenDayCard--confirmed,
+:root[data-theme="light"] .basenDayCard--confirmed {
+  border: 1.5px solid rgba(74, 222, 128, 0.55);
+}

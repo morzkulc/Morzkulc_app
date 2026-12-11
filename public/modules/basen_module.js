@@ -155,35 +155,37 @@ function renderSlotCard(sessionId, slotKey, slot, ctx, canEnroll) {
   const otherAttendees = attendeesList.filter((a) => a.type !== "instructor");
   const instructorLabelByUid = new Map(instructorAttendees.map((a) => [a.userUid, a.displayLabel]));
 
-  // Własny kajak (skrócona etykieta: model, kolor, nr — bez marki) dopisywany TYLKO
-  // przy własnym wierszu na liście uczestników — cudze kajaki nikogo nie interesują
-  // (patrz komentarz przy .basenOwnKayakTag w basen.css: obcina się wielokropkiem,
-  // żeby zawsze zmieścić się w jednym wierszu na mobile).
+  // Kajak przy KAŻDYM uczestniku (11.12.2026, decyzja: widoczny dla wszystkich) — „Machete 65 (nr 18)”,
+  // „własny” albo „bez kajaka”. Wiersz zawsze w jednej linii: imię i kajak obcinane wielokropkiem
+  // (pełna nazwa w title). Własny kajak wyróżniony. Sauna — bez kajaków.
   const myUid = ctx?.session?.uid || "";
-  const ownKayakTagHtml = (!isSauna && slot.userKayakId && slot.userKayakCompactLabel)
-    ? ` <span class="basenOwnKayakTag" title="${esc(slot.userKayakLabel || "")}">${esc(slot.userKayakCompactLabel)}</span>`
-    : "";
+  const kayakHtml = (a) => {
+    if (isSauna) return "";
+    const mine = a.userUid === myUid ? " basenAttendeeKayak--mine" : "";
+    if (a.kayakLabel) return `<span class="basenAttendeeKayak${mine}" title="${esc(a.kayakTitle || a.kayakLabel)}">${esc(a.kayakLabel)}</span>`;
+    return a.type === "instructor" ? "" : `<span class="basenAttendeeKayak basenAttendeeKayak--none${mine}">bez kajaka</span>`;
+  };
+  const nameHtml = (a) => `<span class="basenAttendeeName" title="${esc(a.displayLabel)}">${esc(a.displayLabel)}</span>`;
 
   const renderOtherAttendeeRow = (a) => {
     const label = esc(a.displayLabel);
-    const ownKayakSuffix = a.userUid === myUid ? ownKayakTagHtml : "";
     if (a.type === "training" && a.instructorUid) {
       // Uczestnik zwyczajnie (bez niebieskiego tła, bez "+") — niebieski kafelek
       // zostaje TYLKO na przypisanym instruktorze, spójnie z listą instruktorów wyżej.
       const instructorLabel = instructorLabelByUid.get(a.instructorUid);
-      return `<div class="basenAttendeeRow">${label}${instructorLabel ? ` <span class="basenAttendeeTag">${esc(instructorLabel)}</span>` : ""}${ownKayakSuffix}</div>`;
+      return `<div class="basenAttendeeRow">${nameHtml(a)}${instructorLabel ? `<span class="basenAttendeeTag">${esc(instructorLabel)}</span>` : ""}${kayakHtml(a)}</div>`;
     }
     if (a.type === "training" && !a.instructorUid) {
       return isInstructorEnrolled
         ? `<button type="button" class="basenAttendeeTag basenClaimTagBtn" data-session-id="${esc(sessionId)}" data-slot="${esc(slotKey)}" data-target-uid="${esc(a.userUid)}" title="Kliknij, aby przypisać siebie jako instruktora">${label} — potrzebuje instruktora</button>`
-        : `<div class="basenAttendeeRow">${label} <span class="basenAttendeeTag">potrzebuje instruktora</span>${ownKayakSuffix}</div>`;
+        : `<div class="basenAttendeeRow">${nameHtml(a)}<span class="basenAttendeeTag">potrzebuje instruktora</span>${kayakHtml(a)}</div>`;
     }
-    return `<div class="basenAttendeeRow">${label}${ownKayakSuffix}</div>`;
+    return `<div class="basenAttendeeRow">${nameHtml(a)}${kayakHtml(a)}</div>`;
   };
   const attendeesHtml = !isCancelled && attendeesList.length ? `
     <div class="basenAttendeesSimple">
       <div class="basenAttendeesSimpleTitle">Uczestnicy</div>
-      ${instructorAttendees.map((a) => `<div class="basenAttendeeRow">${esc(a.displayLabel)} <span class="basenAttendeeTag">instruktor</span>${a.userUid === myUid ? ownKayakTagHtml : ""}</div>`).join("")}
+      ${instructorAttendees.map((a) => `<div class="basenAttendeeRow">${nameHtml(a)}<span class="basenAttendeeTag">instruktor</span>${kayakHtml(a)}</div>`).join("")}
       ${instructorAttendees.length && otherAttendees.length ? `<div class="basenAttendeeDivider"></div>` : ""}
       ${otherAttendees.map(renderOtherAttendeeRow).join("")}
     </div>
@@ -340,7 +342,7 @@ function renderSessionStatusHtml(s) {
   }
   // Liczbę zapisów pokazuje pasek postępu (basenProgressHtml) — tu sama data decyzji.
   if (s.brakujeOsob !== null && s.brakujeOsob !== undefined && !s.kurs && s.decisionAtMs) {
-    return `<div class="basenSessionStatus basenSessionStatus--pending">Decyzja: ${esc(formatDecisionAt(s.decisionAtMs))}</div>`;
+    return `<div class="basenSessionStatus basenSessionStatus--awaiting"><span class="basenAwaitingBadge">⏳ Czeka na decyzję: <strong>${esc(formatDecisionAt(s.decisionAtMs))}</strong></span></div>`;
   }
   const decision = s.decisionAtMs ? ` · decyzja: ${esc(formatDecisionAt(s.decisionAtMs))}` : "";
   return `<div class="basenSessionStatus basenSessionStatus--pending">Zapisy: <strong>${esc(s.zapisy)}</strong>${decision}</div>`;
@@ -355,7 +357,7 @@ function renderSessionCard(s, ctx, canEnroll) {
     .join("");
 
   return `
-    <div class="basenCard basenDayCard${isCancelled ? " basenDayCard--cancelled" : ""}" data-session-id="${esc(s.id)}">
+    <div class="basenCard basenDayCard${isCancelled ? " basenDayCard--cancelled" : ""}${s.outcome === "confirmed" ? " basenDayCard--confirmed" : ""}" data-session-id="${esc(s.id)}">
       <div class="basenCardHead">
         <div class="basenCardDate">${esc(formatDate(s.date))}</div>
       </div>
@@ -1938,9 +1940,10 @@ function shortDate(iso) {
 }
 
 const LIGHT_LABELS = {
-  green: "🟢 rusza",
-  yellow: "🟡 rusza w ramach budżetu",
-  red: "🔴 zostanie odwołany",
+  // Prognoza przed decyzją — nie decyzja (11.12.2026: „rusza” mylił obsługę basenu).
+  green: "🟢 prognoza: ruszy",
+  yellow: "🟡 prognoza: ruszy w ramach budżetu",
+  red: "🔴 prognoza: zostanie odwołany",
 };
 
 // Koło budżetu sezonu: w środku % budżetu, który został (100% + wynik netto / budżet).

@@ -84,8 +84,11 @@ export async function handleGetBasenSessions(req: Request, res: Response, deps: 
       // rozwiązywane raz dla wszystkich unikalnych ID własnych zapisów requestera.
       // Krótka wersja (bez marki) trafia na listę uczestników — TYLKO własny wiersz,
       // ma się zmieścić w jednym wierszu na mobile.
+      // + kajaki wszystkich uczestników nadchodzących terminów (11.12.2026: kajak przy każdym na liście).
+      const attendeeKayakIds: string[] = [];
+      for (const list of attendeesByKey.values()) for (const a of list) if (a.kayakId) attendeeKayakIds.push(a.kayakId);
       const kayakIds = Array.from(new Set(
-        userEnrollments.map((e) => e.kayakId).filter((id): id is string => Boolean(id) && id !== "PRIVATE")
+        [...userEnrollments.map((e) => e.kayakId), ...attendeeKayakIds].filter((id): id is string => Boolean(id) && id !== "PRIVATE")
       ));
       const [kayaksByKey, seasonEnrollments, kayakLabels] = await Promise.all([
         getAvailableKayaksBySessionSlot(deps.db, upcoming, canSeeMemberContacts(effectiveRoleKey(userData))),
@@ -103,11 +106,6 @@ export async function handleGetBasenSessions(req: Request, res: Response, deps: 
         if (!kayakId) return null;
         if (kayakId === "PRIVATE") return "Własny kajak";
         return kayakLabels.get(kayakId)?.full || null;
-      };
-      const resolveOwnKayakCompactLabel = (kayakId: string | null | undefined): string | null => {
-        if (!kayakId) return null;
-        if (kayakId === "PRIVATE") return "Własny";
-        return kayakLabels.get(kayakId)?.compact || null;
       };
 
       const sessionsWithStatus = sessions.map((s) => {
@@ -143,13 +141,20 @@ export async function handleGetBasenSessions(req: Request, res: Response, deps: 
             userInstructorUid: enrollment?.instructorUid || null,
             userKayakId: enrollment?.kayakId || null,
             userKayakLabel: resolveOwnKayakLabel(enrollment?.kayakId),
-            userKayakCompactLabel: resolveOwnKayakCompactLabel(enrollment?.kayakId),
             userViaReservedPool: enrollment?.viaReservedPool === true,
             waitlistCount: waitlist.length,
             // Lista rezerwowa w kolejności zgłoszeń — kto pierwszy, ten pierwszy przejmuje miejsce.
             waitlistNames: waitlist.map((w) => w.userDisplayName || ""),
             userWaitlistPosition: myWaitIdx >= 0 ? myWaitIdx + 1 : null,
-            attendees: attendeesByKey.get(key) || [],
+            attendees: (attendeesByKey.get(key) || []).map((a) => ({
+              userUid: a.userUid,
+              displayLabel: a.displayLabel,
+              type: a.type,
+              instructorUid: a.instructorUid,
+              // Kajak przy każdym uczestniku: "własny" / "Machete 65 (nr 18)" (pełna nazwa w title) / null = bez kajaka.
+              kayakLabel: !a.kayakId ? null : a.kayakId === "PRIVATE" ? "własny" : (kayakLabels.get(a.kayakId)?.list || null),
+              kayakTitle: !a.kayakId ? null : a.kayakId === "PRIVATE" ? "Własny kajak" : (kayakLabels.get(a.kayakId)?.full || null),
+            })),
             availableKayaks: kayaksByKey.get(key) || [],
           };
         }
