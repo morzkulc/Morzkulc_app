@@ -3,8 +3,10 @@
  * dla morzkulc.pl i kurs.morzkulc.pl (prerender kopiuje site_shared/ do obu targetów).
  *
  * Zasady (plan DOCS/Reklama/02.11_kampania_1_kurs_2027_PLAN.md, decyzja 02.11.2026):
- * - tag Google (gtag.js) ładuje się DOPIERO po „Akceptuję” (Consent Mode v2, tryb podstawowy);
- *   przed zgodą i po odmowie żadne żądanie do Google nie wychodzi;
+ * - 13.12.2026: tag Google (gtag.js) ładuje się od razu w Consent Mode v2 (tryb zaawansowany)
+ *   z domyślną ODMOWĄ (ad_storage/ad_user_data denied) — Google widzi tag na stronie (bez tego
+ *   diagnostyka Ads zgłaszała „brak tagu” i cele konwersji miały „błędną konfigurację”), ale
+ *   przed zgodą nie zapisuje cookies; konwersje (mkTrack) wysyłamy wyłącznie po „Akceptuję”;
  * - zgoda obejmuje tylko pomiar reklam (ad_storage, ad_user_data); personalizacja reklam
  *   (remarketing) i Analytics zawsze odrzucone — polityka prywatności: „dane nie są profilowane”;
  * - wybór w cookie `mk_consent` na .morzkulc.pl (jeden wybór dla obu serwisów), 12 miesięcy;
@@ -47,6 +49,7 @@
     document.cookie = COOKIE + "=" + v + "; max-age=" + MAX_AGE + "; path=/; samesite=lax; secure" + domain;
   }
 
+  // Tag zawsze załadowany, domyślnie BEZ zgody (Consent Mode v2, tryb zaawansowany).
   var loaded = false;
   function loadTag() {
     if (loaded) return;
@@ -54,7 +57,7 @@
     window.dataLayer = window.dataLayer || [];
     window.gtag = function () { window.dataLayer.push(arguments); };
     window.gtag("consent", "default", {
-      ad_storage: "granted", ad_user_data: "granted", ad_personalization: "denied", analytics_storage: "denied",
+      ad_storage: "denied", ad_user_data: "denied", ad_personalization: "denied", analytics_storage: "denied",
     });
     window.gtag("js", new Date());
     window.gtag("config", GOOGLE_TAG_ID, {allow_ad_personalization_signals: false});
@@ -62,13 +65,19 @@
     s.async = true;
     s.src = "https://www.googletagmanager.com/gtag/js?id=" + encodeURIComponent(GOOGLE_TAG_ID);
     document.head.appendChild(s);
+  }
+
+  // „Akceptuję” (albo zapisana zgoda): pomiar reklam włączony + konwersje.
+  function grant() {
+    loadTag();
+    window.gtag("consent", "update", {ad_storage: "granted", ad_user_data: "granted"});
     window.mkTrack = function (name) {
       var label = CONVERSIONS[name];
       if (label) window.gtag("event", "conversion", {send_to: GOOGLE_TAG_ID + "/" + label});
     };
   }
 
-  // Wycofanie zgody: tag już załadowany w tej karcie → odebranie zgody + usunięcie cookies Google.
+  // Odmowa / wycofanie zgody: odebranie zgody + usunięcie cookies Google.
   function revoke() {
     if (loaded && window.gtag) window.gtag("consent", "update", {ad_storage: "denied", ad_user_data: "denied"});
     window.mkTrack = function () {};
@@ -108,7 +117,7 @@
       var v = b.getAttribute("data-c");
       saveChoice(v);
       bar.hidden = true;
-      if (v === "granted") loadTag(); else revoke();
+      if (v === "granted") grant(); else revoke();
     });
     document.body.appendChild(bar);
   }
@@ -129,8 +138,9 @@
   function init() {
     // Link „Ustawienia cookies” w stopce jest ukryty, dopóki tag nie jest skonfigurowany.
     Array.prototype.forEach.call(document.querySelectorAll("[data-consent-open]"), function (el) { el.hidden = false; });
+    loadTag();
     var c = readChoice();
-    if (c === "granted") loadTag();
+    if (c === "granted") grant();
     else if (!c) showBar();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
