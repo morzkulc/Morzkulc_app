@@ -57,6 +57,20 @@ export function findDuesRollbacks(
   return out;
 }
 
+/**
+ * Kolumna „Składki” ma jeden format wyświetlania: data RRRR-MM-DD (decyzja 14.12.2026).
+ * Sync czyta wartości sformatowane, więc inny format komórki (np. dd-mm-yyyy) albo tekst
+ * zamiast daty jest widoczny tutaj jako inny wzorzec.
+ */
+export function isCanonicalDuesDate(raw: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(raw || "").trim());
+}
+
+export function duesFormatIssue(memberId: string, name: string, raw: string): string {
+  return `#${memberId} ${name}: „Składki" = „${raw}" — inny format daty niż w kolumnie (wymagany RRRR-MM-DD, np. 2027-02-28). ` +
+    "Zaznacz komórkę → Format → Liczba → Data niestandardowa → rrrr-mm-dd (albo skopiuj format z sąsiedniej komórki malarzem formatów)";
+}
+
 const normalizeHeader = normalizeSheetHeader;
 
 function normalizeBoolish(v: any): boolean {
@@ -169,8 +183,10 @@ export const usersSyncFieldsFromSheetTask: ServiceTask<Payload> = {
     const required = [
       "id", "ksywa", "imie", "nazwisko", "telefon", "e_mail", "data_urodzenia",
       "rok_szkoleniowki", "klucze_do_siedziby", "rola", "status",
-      "blacha", "uwagi", "zgody_rodo", "skladki", "godzinki",
+      "blacha", "uwagi", "zgody_rodo", "skladki",
     ];
+    // „Godzinki” NIE jest czytana (14.12.2026): saldo żyje w aplikacji, kolumna to tylko podgląd
+    // zapisywany przez godzinki.syncFromSheet (modules/hours/members_sheet_balance.ts).
     // Kolumna wpisowego: „Wpisowe (mm.yyyy)” (od 02.11.2026; dawniej „wpisowe rok”) — po prefiksie nagłówka.
     const feeKey = Object.keys(hmap).find((k) => k.startsWith("wpisowe")) || "";
     const missing = [...required.filter((h) => !(h in hmap)), ...(feeKey ? [] : ["wpisowe_(mm.yyyy)"])];
@@ -326,7 +342,9 @@ export const usersSyncFieldsFromSheetTask: ServiceTask<Payload> = {
           issues.push(`#${memberIdRaw} ${name}: „Wpisowe" = „${wpisowe}" — wpisz miesiąc wpłaty jako MM.RRRR (np. 08.2026)`);
         }
         if (skladki && !parseContributionsPaidUntil(skladki)) {
-          issues.push(`#${memberIdRaw} ${name}: „Składki" = „${skladki}" — wpisz istniejącą datę jako RRRR-MM-DD albo DD.MM.RRRR`);
+          issues.push(`#${memberIdRaw} ${name}: „Składki" = „${skladki}" — wpisz istniejącą datę jako RRRR-MM-DD (np. 2027-02-28)`);
+        } else if (skladki && !isCanonicalDuesDate(skladki)) {
+          issues.push(duesFormatIssue(memberIdRaw, name, skladki));
         } else if (skladki && semesterEnds.length && !isSemesterEndDate(skladki, semesterEnds)) {
           issues.push(`#${memberIdRaw} ${name}: „Składki" = „${skladki}" — to nie jest koniec semestru z SETUP (${semesterEnds.join(" / ")})`);
         }
@@ -562,7 +580,6 @@ export const usersSyncFieldsFromSheetTask: ServiceTask<Payload> = {
           hasClubKeys: normalizeBoolish(g(row, "klucze_do_siedziby")),
           notes: g(row, "uwagi"),
           contributions: g(row, "skladki"),
-          hours: g(row, "godzinki"),
         },
       };
 
@@ -599,7 +616,6 @@ export const usersSyncFieldsFromSheetTask: ServiceTask<Payload> = {
         ["admin.hasClubKeys", sheetUser.admin.hasClubKeys],
         ["admin.notes", sheetUser.admin.notes],
         ["admin.contributions", sheetUser.admin.contributions],
-        ["admin.hours", sheetUser.admin.hours],
       ];
 
       // Opiekun stażu — OPCJONALNA kolumna „opiekun stażu" (nagłówek znormalizowany

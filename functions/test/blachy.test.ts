@@ -174,7 +174,7 @@ describe("sync arkusza członków", () => {
     sheet.rows = [
       row({"ID": "1", "imię": "Ala", "nazwisko": "Zła", "e-mail": "ala@x.pl", "składki": "wrzesień 2026"}),
       row({"ID": "", "imię": "Bez", "nazwisko": "Id", "e-mail": "bez@x.pl"}),
-      row({"ID": "3", "imię": "Ok", "nazwisko": "Dobra", "e-mail": "ok@x.pl", "składki": "28.02.2027"}),
+      row({"ID": "3", "imię": "Ok", "nazwisko": "Dobra", "e-mail": "ok@x.pl", "składki": "2027-02-28"}),
     ];
     const db = seedDb({users_active: [
       {_docId: "u1", memberId: 1, email: "ala@x.pl", role_key: "rola_czlonek", status_key: "status_aktywny", profile: {}, admin: {contributions: "2026-09-30"}},
@@ -194,6 +194,18 @@ describe("sync arkusza członków", () => {
     expect((db.dump("users_active") as any[]).find((u) => u.memberId === 1).admin.contributions).toBe("2026-09-30");
   });
 
+  it("kolumna godzinek to tylko podgląd: sync jej nie wymaga i nie zapisuje admin.hours", async () => {
+    sheet.headers = H.filter((h) => h !== "godzinki");
+    sheet.rows = [row({"ID": "41", "imię": "Ala", "nazwisko": "Bez", "e-mail": "a41@x.pl", "składki": "2027-02-28"})];
+    const db = seedDb({users_active: [{_docId: "u41", memberId: 41, email: "a41@x.pl", role_key: "rola_czlonek", status_key: "status_aktywny", profile: {}, admin: {}}]});
+    expect((await usersSyncFieldsFromSheetTask.run({}, ctx(db))).ok).toBe(true);
+
+    sheet.headers = H;
+    sheet.rows = [row({"ID": "41", "imię": "Ala", "nazwisko": "Bez", "e-mail": "a41@x.pl", "składki": "2027-02-28", "godzinki": "55"})];
+    expect((await usersSyncFieldsFromSheetTask.run({}, ctx(db))).ok).toBe(true);
+    expect((db.dump("users_active") as any[])[0].admin.hours).toBeUndefined();
+  });
+
   it("konto członka bez ID z e-mailem w arkuszu → połączone z wierszem, składki z arkusza", async () => {
     sheet.rows = [row({"ID": "40", "imię": "Karo", "nazwisko": "Bezid", "e-mail": "karo@x.pl", "składki": "2027-02-28"})];
     const db = seedDb({users_active: [
@@ -210,9 +222,10 @@ describe("sync arkusza członków", () => {
   it("składki: data spoza końców semestrów z SETUP albo nieistniejąca → sync przerwany ze wskazaniem osoby", async () => {
     sheet.rows = [
       row({"ID": "91", "imię": "Bartek", "nazwisko": "Luty", "e-mail": "b@x.pl", "składki": "2027-02-29"}),
-      row({"ID": "119", "imię": "Waldek", "nazwisko": "Dwudziesty", "e-mail": "w@x.pl", "składki": "20.02.2027"}),
+      row({"ID": "119", "imię": "Waldek", "nazwisko": "Dwudziesty", "e-mail": "w@x.pl", "składki": "2027-02-20"}),
       row({"ID": "5", "imię": "Ewa", "nazwisko": "Marzec", "e-mail": "e@x.pl", "składki": "2026-03-31"}),
-      row({"ID": "6", "imię": "Ok", "nazwisko": "Wrzesien", "e-mail": "o@x.pl", "składki": "30.09.2026"}),
+      row({"ID": "6", "imię": "Ok", "nazwisko": "Wrzesien", "e-mail": "o@x.pl", "składki": "2026-09-30"}),
+      row({"ID": "8", "imię": "Inny", "nazwisko": "Format", "e-mail": "f@x.pl", "składki": "30.09.2026"}),
     ];
     const db = seedDb({users_active: [
       {_docId: "u5", memberId: 5, email: "e@x.pl", role_key: "rola_czlonek", status_key: "status_aktywny", profile: {}, admin: {contributions: "2026-02-28"}},
@@ -220,9 +233,10 @@ describe("sync arkusza członków", () => {
     const r = await usersSyncFieldsFromSheetTask.run({}, ctx(db));
     expect(r.ok).toBe(false);
     expect(r.message).toMatch(/#91 Bartek Luty: .*2027-02-29.*istniejącą datę/);
-    expect(r.message).toMatch(/#119 Waldek Dwudziesty: .*20\.02\.2027.*koniec semestru z SETUP \(02-28 \/ 09-30\)/);
+    expect(r.message).toMatch(/#119 Waldek Dwudziesty: .*2027-02-20.*koniec semestru z SETUP \(02-28 \/ 09-30\)/);
     expect(r.message).toMatch(/#5 Ewa Marzec: .*2026-03-31/);
     expect(r.message).not.toMatch(/Wrzesien/);
+    expect(r.message).toMatch(/#8 Inny Format: .*30\.09\.2026.*inny format daty.*RRRR-MM-DD/);
     expect((db.dump("users_active") as any[])[0].admin.contributions).toBe("2026-02-28");
   });
 

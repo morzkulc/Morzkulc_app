@@ -4,7 +4,7 @@ import { storageFetchKayakCoverUrl, storageFetchKayakGalleryUrls, storageFetchLi
 import { createReservationCalendar } from "/core/date_range_calendar.js";
 import { escapeHtml, escapeAttr } from "/core/html_utils.js";
 import { formatDatePL as formatDatePLFromIso, buildKayakTitle } from "/core/format_utils.js";
-import { cockpitFittingDecks, formatCockpitSize, formatSprayskirtSize, sprayskirtAlsoFits, sprayskirtFitsCockpit } from "/core/cockpit_size.js";
+import { DECK_ORDER, cockpitFittingDecks, formatCockpitSize, formatSprayskirtSize, sizeKeyOf, sprayskirtAlsoFits, sprayskirtFitsCockpit } from "/core/cockpit_size.js";
 
 const NAV_BACK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>`;
 const NAV_HOME_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>`;
@@ -192,7 +192,7 @@ export function createGearModule({ id, type, label, defaultRoute, order, enabled
                       isPaddlesView ?
                         "np. TNP, symetryczne, żółty, 195..." :
                         isSprayskirtsView ?
-                          "np. R4, neopren, Peak UK..." :
+                          "np. Big, neopren, Peak UK..." :
                           "np. Werner, L, czerwony, pool..."
                   )}"
                 />
@@ -971,7 +971,7 @@ export function createGearModule({ id, type, label, defaultRoute, order, enabled
         }
       };
 
-      // Fartuchy: opcje Deck (R2–R6) i Komin (XS–XL, regulowany) tylko z wartości
+      // Fartuchy: opcje Deck (Freestyle–Huge) i Komin (XS–XL, regulowany) tylko z wartości
       // obecnych na liście, w stałej kolejności rozmiarów (nie alfabetycznie).
       const populateSprayskirtFilters = (items) => {
         const fill = (el, keys, order, labelFor) => {
@@ -1188,9 +1188,9 @@ export function createGearModule({ id, type, label, defaultRoute, order, enabled
             }
           } else if (isSprayskirtsView) {
             const deck = String(filterDeckSelectEl?.value || "");
-            // Filtr "R5" pokazuje też fartuchy, które pasują na R5 (R6, sprayskirtAlsoFits).
+            // Filtr "Key" pokazuje też fartuchy, które pasują na Key (sprayskirtAlsoFits).
             const itemDeck = sprayskirtDeckKey(item);
-            if (deck && itemDeck !== deck && !sprayskirtAlsoFits(itemDeck).includes(deck)) return false;
+            if (deck && itemDeck !== deck && !sprayskirtAlsoFits(item?.size).includes(deck)) return false;
             const chimney = String(filterChimneySelectEl?.value || "");
             if (chimney && (sprayskirtChimneyKey(item) || SPRAYSKIRT_NO_CHIMNEY) !== chimney) return false;
           } else {
@@ -2090,28 +2090,27 @@ function buildGenericGearLine2(item) {
   return parts.join(" · ");
 }
 
-// Fartuch: kolumna "Rozmiar" = wymiary "dł x szer" (cm) zmierzone na płasko →
-// deck R2–R6 regułą Palma +1 rozmiar (formatSprayskirtSize, zasada użytkownika
-// 17.10.2026). Tekst bez wymiarów (np. "regulowany") wraca bez zmian.
+// Fartuch: kolumna "Rozmiar" = wymiary "dł x szer" (cm) zmierzone na płasko albo
+// nazwa z metki ("Big", "keyhole") → deck PeakUK Freestyle/Key/Big/Huge
+// (formatSprayskirtSize, 14.12.2026). Inny tekst (np. "regulowany") bez zmian.
 function sprayskirtSizeLabel(item) {
   const size = String(item?.size || "").trim();
   if (!size || item?.gearCategory !== "sprayskirts") return size;
   return formatSprayskirtSize(size);
 }
 
-// ── Fartuchy: deck R, komin, materiał (plakietki, filtry, sortowanie) ──────────
-const SPRAYSKIRT_DECK_ORDER = ["R2", "R3", "R4", "R5", "R6"];
+// ── Fartuchy: deck, komin, materiał (plakietki, filtry, sortowanie) ────────────
+const SPRAYSKIRT_DECK_ORDER = DECK_ORDER;
 const SPRAYSKIRT_CHIMNEY_ORDER = ["XS", "S", "S/M", "M", "M/L", "L", "XL", "regulowany"];
-// Wartość opcji filtra dla fartuchów bez decka R / bez komina.
+// Wartość opcji filtra dla fartuchów bez decka / bez komina.
 const SPRAYSKIRT_NO_DECK = "_none";
 const SPRAYSKIRT_NO_CHIMNEY = "_none";
 // Stałe kolory decków (jak kolory terenu) — mają się rzucać w oczy i wyglądać
 // tak samo w obu motywach.
-const SPRAYSKIRT_DECK_COLORS = { R2: "#7b5cd6", R3: "#1f7fd1", R4: "#14a06a", R5: "#e07b1a", R6: "#d23b3b" };
+const SPRAYSKIRT_DECK_COLORS = { Freestyle: "#1f7fd1", Key: "#14a06a", Big: "#e07b1a", Huge: "#d23b3b" };
 
 function sprayskirtDeckKey(item) {
-  const m = sprayskirtSizeLabel(item).match(/^R\d/);
-  return m ? m[0] : SPRAYSKIRT_NO_DECK;
+  return sizeKeyOf(sprayskirtSizeLabel(item)) || SPRAYSKIRT_NO_DECK;
 }
 
 // Arkusz ma zapis mieszany ("xl", "Regulowany") → jeden klucz: XS–XL wielkimi
@@ -2127,7 +2126,7 @@ function orderIndex(order, value) {
   return i === -1 ? order.length : i;
 }
 
-// Sortowanie listy fartuchów: deck (R2→R6, potem bez decka), komin (XS→XL,
+// Sortowanie listy fartuchów: deck (Freestyle→Huge, potem bez decka), komin (XS→XL,
 // regulowany, brak), numer.
 function sortSprayskirts(items) {
   return [...items].sort((a, b) =>
@@ -2153,7 +2152,7 @@ function sprayskirtMaterialIconHtml(item) {
 function sprayskirtBadgesHtml(item) {
   const deck = sprayskirtDeckKey(item);
   const chimney = sprayskirtChimneyKey(item);
-  const alsoFits = sprayskirtAlsoFits(deck);
+  const alsoFits = sprayskirtAlsoFits(item?.size);
   const alsoFitsText = alsoFits.length ? `, pasuje też na ${alsoFits.join(", ")}` : "";
   const deckBadge = deck !== SPRAYSKIRT_NO_DECK
     ? `<span class="skirtDeckBadge" style="background:${SPRAYSKIRT_DECK_COLORS[deck]};" title="Deck ${escapeAttr(sprayskirtSizeLabel(item))}${alsoFitsText}">${deck}</span>`
@@ -2164,18 +2163,18 @@ function sprayskirtBadgesHtml(item) {
   return `<span class="skirtBadges">${sprayskirtMaterialIconHtml(item)}${deckBadge}${chimneyBadge}</span>`;
 }
 
-// Plakietka decka R na karcie kajaka (ten sam kolor co fartuch w tym rozmiarze,
+// Plakietka decka na karcie kajaka (ten sam kolor co fartuch w tym rozmiarze,
 // żeby od razu było widać, który fartuch pasuje). Kanadyjki i kajaki bez wymiaru
 // kokpitu — bez plakietki.
 function kayakDeckBadgeHtml(k) {
   if (String(k?.type || "").toLowerCase().includes("kanad")) return "";
   const label = formatCockpitSize(k?.cockpit);
-  const m = label.match(/^R\d/);
-  if (!m) return "";
-  return `<span class="skirtDeckBadge" style="background:${SPRAYSKIRT_DECK_COLORS[m[0]]};" title="Kokpit ${escapeAttr(label)} — pasuje fartuch ${decksOrList(cockpitFittingDecks(k?.cockpit))}">${m[0]}</span>`;
+  const deck = sizeKeyOf(label);
+  if (!deck) return "";
+  return `<span class="skirtDeckBadge" style="background:${SPRAYSKIRT_DECK_COLORS[deck]};" title="Kokpit ${escapeAttr(label)} — pasuje fartuch ${decksOrList(cockpitFittingDecks(k?.cockpit))}">${deck}</span>`;
 }
 
-// Wiersz "Kokpit" w szczegółach: "R4 (86x50), pasuje fartuch R4, R5 lub R6" — lista
+// Wiersz "Kokpit" w szczegółach: "Key (89x52), pasuje fartuch Key lub Big" — lista
 // fartuchów tylko gdy pasuje więcej niż jeden deck.
 function kayakCockpitDetail(raw) {
   const label = formatCockpitSize(raw);
@@ -2208,7 +2207,7 @@ function fittingSprayskirtsText(cockpit) {
     .join(" · ");
 }
 
-// ["R4", "R5", "R6"] → "R4, R5 lub R6"
+// ["Freestyle", "Key", "Big"] → "Freestyle, Key lub Big"
 function decksOrList(decks) {
   return decks.length < 2 ? decks.join("") : `${decks.slice(0, -1).join(", ")} lub ${decks[decks.length - 1]}`;
 }
@@ -2219,7 +2218,7 @@ function deckLegendBadgesHtml() {
   ).join("");
 }
 
-// Legenda nad listą kajaków: kolory plakietek R (te same co na fartuchach).
+// Legenda nad listą kajaków: kolory plakietek decków (te same co na fartuchach).
 function kayakDeckLegendHtml() {
   return `
     <div class="terrainLegend skirtLegend">

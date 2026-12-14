@@ -62,8 +62,8 @@ export function buildOpeningBalanceAdminPatch(obData: any): Record<string, any> 
   // „Składki opłacone do" NIE z bilansu: jedynym źródłem jest kolumna „Składki" arkusza członków
   // (users.syncFieldsFromSheet). Bilans nadpisywał dane skarbnika przy opening.reconcile (decyzja 01.11.2026).
 
-  // Saldo godzinek z bilansu jako informacja w admin.hours (źródłem prawdy jest godzinki_ledger).
-  adminPatch.hours = String(getObHours(obData));
+  // Godzinki z bilansu NIE trafiają do admin.* (14.12.2026): saldo = godzinki_ledger (pula opening_balance),
+  // arkusz członków tylko je wyświetla.
 
   const schoolYear = obValueExact(obData, "Szkoleniówka");
   if (schoolYear != null && String(schoolYear).trim() !== "") adminPatch.schoolYear = String(schoolYear).trim();

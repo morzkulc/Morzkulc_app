@@ -5,6 +5,7 @@ import {getServiceConfig} from "../service_config";
 import {processApproval} from "../../modules/hours/godzinki_service";
 import {getGodzinkiVars} from "../../modules/hours/godzinki_vars";
 import {norm} from "../../modules/shared/text_utils";
+import {writeHoursBalanceToMembersSheet} from "../../modules/hours/members_sheet_balance";
 
 /**
  * Task: godzinki.syncFromSheet
@@ -411,6 +412,14 @@ export const godzinkiSyncFromSheetTask: ServiceTask<Payload> = {
       ctx.logger.warn("godzinkiSyncFromSheet: backfill query failed", {message: e?.message});
     }
 
+    // Podgląd salda w arkuszu członków (aplikacja → arkusz, decyzja 14.12.2026). Błąd nie przerywa syncu.
+    const membersBalance = await writeHoursBalanceToMembersSheet(
+      ctx.firestore, sheets,
+      {spreadsheetId: cfg.sheets.membersSpreadsheetId, tabName: cfg.sheets.membersTabName},
+      dryRun
+    );
+    if (!membersBalance.ok) ctx.logger.warn("godzinkiSyncFromSheet: members balance column", {message: membersBalance.message});
+
     const message =
       `approved=${approved}, corrected=${corrected}, backfilled=${backfilled}, ` +
       `approvalRejected=${approvalRejected}, skipped=${skipped}, alreadySynced=${alreadySynced}, ` +
@@ -427,6 +436,7 @@ export const godzinkiSyncFromSheetTask: ServiceTask<Payload> = {
       details: {
         approved, corrected, backfilled, approvalRejected, skipped, alreadySynced,
         notFound, emptyId, duplicateId, unapproveIgnored, errors, dryRun,
+        membersBalanceOk: membersBalance.ok, membersBalanceWritten: membersBalance.written, membersBalanceMessage: membersBalance.message,
       },
     };
   },

@@ -32,6 +32,12 @@ import {normNullish} from "../../modules/shared/text_utils";
 type Payload = {
   dry?: boolean;
   email?: string;
+  /**
+   * Ręczne powiązanie (14.12.2026): ID wiersza bilansu (kolumna „ID”). Gdy osoba jest w bilansie
+   * pod innym mailem i inną formą imienia/nazwiska (np. Darek ↔ Dariusz) — dopasowanie automatyczne
+   * jej nie znajdzie. Wymaga email.
+   */
+  obId?: number | string;
 };
 
 function lower(v: any): string {
@@ -51,6 +57,13 @@ export const reconcileOpeningBalanceTask: ServiceTask<Payload> = {
   run: async (payload, ctx) => {
     const dryRun = ctx.dryRun || Boolean(payload?.dry);
     const targetEmail = lower(payload?.email);
+    const obIdRaw = normNullish(payload?.obId as any);
+    if (obIdRaw && !targetEmail) {
+      return {ok: false, message: "Powiązanie po ID bilansu wymaga adresu e-mail konta w aplikacji."};
+    }
+    if (obIdRaw && !/^\d+$/.test(obIdRaw)) {
+      return {ok: false, message: `ID wiersza bilansu musi być liczbą (podano „${obIdRaw}”).`};
+    }
     // setup/vars_godzinki.data_wygasniecia_bilansu_otwarcia (wymóg biznesowy, domyślnie 30.06.2029)
     const OB_HOURS_EXPIRES_AT = (await getGodzinkiVars(ctx.firestore)).obHoursExpiresAt;
     ctx.logger.info("opening.reconcile: start", {dryRun, targetEmail: targetEmail || null});
@@ -59,8 +72,10 @@ export const reconcileOpeningBalanceTask: ServiceTask<Payload> = {
     const obSnap = await ctx.firestore.collection("users_opening_balance_26").get();
     const byEmail = new Map<string, ObEntry>();
     const byName = new Map<string, ObEntry>();
+    let manualEntry: ObEntry | undefined;
     for (const doc of obSnap.docs) {
       const data = doc.data() as any;
+      if (obIdRaw && normNullish(obValueExact(data, "ID")) === obIdRaw && !manualEntry) manualEntry = {data, ref: doc.ref};
       const email = lower(obValueExact(data, "e-mail", "email"));
       if (email && email.includes("@") && !byEmail.has(email)) byEmail.set(email, {data, ref: doc.ref});
       const first = lower(obValueExact(data, "imię", "imie"));
@@ -90,6 +105,22 @@ export const reconcileOpeningBalanceTask: ServiceTask<Payload> = {
       userDocs = usersSnap.docs;
     }
 
+    // Ręczne powiązanie: wiersz musi istnieć i nie może należeć do INNEGO konta.
+    if (obIdRaw) {
+      if (!manualEntry) {
+        return {ok: false, message: `Nie ma wiersza bilansu otwarcia o ID ${obIdRaw}.`,
+          details: {targetEmail, obId: obIdRaw, obFound: false, matched: 0, dryRun}};
+      }
+      const owners = await ctx.firestore.collection("users_active").where("openingBalance.ID", "in", [Number(obIdRaw), obIdRaw]).get();
+      const other = owners.docs.find((d) => d.id !== userDocs[0].id);
+      if (other) {
+        const o = other.data() as any;
+        const who = `${o?.profile?.firstName || ""} ${o?.profile?.lastName || ""}`.trim() || o?.email || other.id;
+        return {ok: false, message: `Wiersz bilansu ID ${obIdRaw} jest już powiązany z kontem: ${who} <${o?.email || "brak e-maila"}>. Nic nie zmieniono.`,
+          details: {targetEmail, obId: obIdRaw, obTakenBy: who, matched: 0, dryRun}};
+      }
+    }
+
     let matched = 0;
     let adminUpdated = 0;
     let hoursFixed = 0;
@@ -107,8 +138,11 @@ export const reconcileOpeningBalanceTask: ServiceTask<Payload> = {
       const last = lower(u.profile?.lastName);
 
       let entry: ObEntry | undefined;
-      let method: "email" | "name" | null = null;
-      if (email && byEmail.has(email)) {
+      let method: "email" | "name" | "manual" | null = null;
+      if (manualEntry) {
+        entry = manualEntry;
+        method = "manual";
+      } else if (email && byEmail.has(email)) {
         entry = byEmail.get(email);
         method = "email";
       } else if (first && last && byName.has(`${first}|${last}`)) {
@@ -128,7 +162,7 @@ export const reconcileOpeningBalanceTask: ServiceTask<Payload> = {
           // set(..., {merge}) traktuje kropkę w kluczu dosłownie — znacznik musi być zagnieżdżony.
           "service": {openingBalanceReconciledAt: admin.firestore.FieldValue.serverTimestamp()},
         };
-        if (!u.openingMatch) {
+        if (!u.openingMatch || method === "manual") {
           userPatch.openingMatch = true;
           userPatch.openingMatchMethod = method;
           userPatch.openingMatchedAt = admin.firestore.FieldValue.serverTimestamp();
@@ -142,7 +176,7 @@ export const reconcileOpeningBalanceTask: ServiceTask<Payload> = {
 
         // 2b) Tryb punktowy: aktualizacja maila w wierszu bilansu, gdy dopasowano po nazwisku
         //     a mail w bilansie różni się od maila rejestracyjnego (Problem 3).
-        if (targetEmail && method === "name" && email) {
+        if (targetEmail && (method === "name" || method === "manual") && email) {
           const obEmail = lower(obValueExact(obData, "e-mail", "email"));
           if (obEmail !== email) {
             // Kolizja: mail rejestracyjny już występuje w INNYM wierszu bilansu → nie nadpisujemy.
@@ -218,6 +252,9 @@ export const reconcileOpeningBalanceTask: ServiceTask<Payload> = {
       userFound: targetEmail ? userDocs.length > 0 : undefined,
       matched, adminUpdated, hoursFixed, hoursCreated, partialConsumed,
       emailUpdated, emailUpdateSkipped, errors, dryRun,
+      obId: obIdRaw || null,
+      obName: manualEntry ? `${normNullish(obValueExact(manualEntry.data, "imię", "imie"))} ${normNullish(obValueExact(manualEntry.data, "nazwisko"))}`.trim() : null,
+      obHours: manualEntry ? getObHours(manualEntry.data) : null,
     };
     ctx.logger.info("opening.reconcile: done", summary);
 

@@ -908,7 +908,8 @@ function buildAppsScriptSyncSummary(taskId: string, details: any): string {
     return `Godzinki zsynchronizowane.\nZatwierdzone: ${n(d.approved)} · skorygowane: ${n(d.corrected)} · uzupełnione w arkuszu: ${n(d.backfilled)}.` +
       (Number(d.approvalRejected) > 0 ? `\nOdrzucone zatwierdzenia (przeterminowane/nieaktualny wykup): ${n(d.approvalRejected)} — wiersze bez daty w "Zsynchronizowano".` : "") +
       (Number(d.unapproveIgnored) > 0 ? `\nUwaga: cofnięcia TAK→NIE są ignorowane (${n(d.unapproveIgnored)}).` : "") +
-      (Number(d.duplicateId) > 0 ? `\nZduplikowane ID w arkuszu: ${n(d.duplicateId)} — pominięte.` : "");
+      (Number(d.duplicateId) > 0 ? `\nZduplikowane ID w arkuszu: ${n(d.duplicateId)} — pominięte.` : "") +
+      (d.membersBalanceMessage ? `\n${d.membersBalanceOk ? "" : "UWAGA: "}${d.membersBalanceMessage}` : "");
   case "gear.syncAllFromSheet":
     if (d.validationError) {
       return "Synchronizacja wstrzymana — sprawdź dane.";
@@ -928,7 +929,8 @@ ${d.nextFreeIds.map((x: any) => `${x.label}: ${x.nextFreeId}`).join(" · ")}` : 
       return `Nie znaleziono użytkownika o adresie ${d.targetEmail || "(brak)"} w bazie. Sprawdź, czy osoba jest zarejestrowana w aplikacji.`;
     }
     if (Number(d.matched) === 0) {
-      return `Nie znaleziono dopasowania w bilansie otwarcia dla ${d.targetEmail || "(brak)"} (po mailu ani po imieniu i nazwisku).`;
+      return `Nie znaleziono dopasowania w bilansie otwarcia dla ${d.targetEmail || "(brak)"} (po mailu ani po imieniu i nazwisku).\n\n` +
+        "Jeśli osoba jest w bilansie pod innym mailem lub inną formą imienia/nazwiska — uruchom ponownie i podaj ID wiersza z bilansu otwarcia (kolumna „ID”).";
     }
     const hoursMsg = Number(d.hoursCreated) > 0 ?
       "utworzono pulę godzinek z bilansu" :
@@ -936,6 +938,7 @@ ${d.nextFreeIds.map((x: any) => `${x.label}: ${x.nextFreeId}`).join(" · ")}` : 
         "zaktualizowano istniejącą pulę godzinek z bilansu" :
         "brak godzinek do naliczenia w bilansie (0 h)";
     let msg = `Bilans otwarcia uzgodniony dla ${d.targetEmail || "użytkownika"}.\n${hoursMsg}.`;
+    if (d.obId) msg += `\nPowiązano ręcznie z wierszem bilansu ID ${d.obId} (${d.obName || "bez nazwiska"}), godzinki w bilansie: ${n(d.obHours)} h.`;
     if (Number(d.emailUpdated) > 0) msg += "\nMail w bilansie otwarcia zaktualizowano na podany adres.";
     if (Number(d.emailUpdateSkipped) > 0) msg += "\nUWAGA: maila w bilansie NIE zmieniono — podany adres występuje już w innym wierszu (sprawdź duplikat).";
     return msg;

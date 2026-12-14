@@ -269,6 +269,35 @@ export class GoogleSheetsProvider {
   }
 
   /**
+   * Zapisuje wiele komórek JEDNEJ kolumny (po nazwie nagłówka) w jednym batchUpdate.
+   * Brak nagłówka → błąd (wywołujący decyduje, co dalej).
+   */
+  async writeColumnCells(
+    cfg: SheetTableConfig,
+    header: string,
+    cells: Array<{row: number; value: string | number}>,
+    valueInputOption: "RAW" | "USER_ENTERED" = "RAW"
+  ): Promise<void> {
+    const spreadsheetId = normalizeStr(cfg.spreadsheetId);
+    const tabName = normalizeStr(cfg.tabName);
+    assertNonEmpty("spreadsheetId", spreadsheetId);
+    assertNonEmpty("tabName", tabName);
+    if (!cells.length) return;
+    const headers = await this.getHeaderRow(spreadsheetId, tabName);
+    const colIdx = headers.indexOf(normalizeStr(header));
+    if (colIdx === -1) throw new Error(`Column "${header}" not found in "${tabName}"`);
+    const col = columnToA1(colIdx);
+    const sheets = await this.getSheetsClient();
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId,
+      requestBody: {
+        valueInputOption,
+        data: cells.map((c) => ({range: `${quoteTab(tabName)}!${col}${c.row}`, values: [[c.value]]})),
+      },
+    });
+  }
+
+  /**
    * Read full table as objects using header row as keys.
    * Skips completely empty rows. Trims every cell.
    */

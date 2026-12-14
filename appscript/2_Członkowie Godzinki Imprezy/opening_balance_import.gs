@@ -1,13 +1,12 @@
 /**
  * File: opening_balance_import.gs
  * Purpose: jednorazowy/powtarzalny import bilansu otwarcia z arkusza do Firestore
- *          (kolekcja users_opening_balance_26) + zasilenie kolumn arkusza członków.
+ *          (kolekcja users_opening_balance_26).
  * Environment: controlled by ACTIVE_ENV in env_config.gs
  *
  * Funkcje (uruchamiane z menu "Morzkulc"):
  *   - clearOpeningBalanceCollection()           — usuwa wszystkie dokumenty kolekcji (przed świeżym importem)
  *   - importOpeningBalanceToFirestore()         — import zakładki TAB_OPENING_BALANCE -> kolekcja (doc id = e-mail)
- *   - seedMemberSheetBalancesFromOpeningBalance() — wpisuje salda Godzinki/Składki do arkusza członków
  */
 
 const OB_COLLECTION = "users_opening_balance_26";
@@ -159,75 +158,5 @@ function importOpeningBalanceToFirestore() {
     "Zapisano: " + written + "\n" +
     "Pominięto (brak e-mail): " + skippedNoEmail + "\n" +
     "Duplikaty e-mail (pominięte): " + duplicates
-  );
-}
-
-/**
- * Jednorazowe zasilenie kolumn "Godzinki"/"Składki" w arkuszu członków danymi z bilansu otwarcia
- * (dopasowanie po e-mailu). Wpisuje tylko gdy komórka jest pusta — nie nadpisuje ręcznych korekt.
- * Arkusz pozostaje ręcznym źródłem korekt; nie tworzymy stałego Firestore -> arkusz.
- */
-function seedMemberSheetBalancesFromOpeningBalance() {
-  // 1) Zbierz salda z bilansu po e-mailu
-  const obSs = SpreadsheetApp.openById(CONFIG.USERS_ARCHIVE_SPREADSHEET_ID);
-  const obSheet = obGetSheetFlexible_(obSs, TAB_OPENING_BALANCE);
-  if (!obSheet) throw new Error('Brak zakładki "' + TAB_OPENING_BALANCE + '" (sprawdzono też warianty nazwy)');
-  const obValues = obSheet.getDataRange().getValues();
-  const obHeaders = obValues[0].map((h) => normalizeHeader_(h));
-
-  let obEmailIdx = obHeaders.indexOf("e_mail");
-  if (obEmailIdx === -1) obEmailIdx = obHeaders.indexOf("email");
-  const obHoursIdx = obHeaders.findIndex((h) => h.indexOf("godzinki") === 0);
-  const obContribIdx = obHeaders.findIndex((h) => h.indexOf("skladki") === 0);
-
-  const balByEmail = {};
-  for (let r = 1; r < obValues.length; r++) {
-    const email = String(obValues[r][obEmailIdx] || "").trim().toLowerCase();
-    if (!email) continue;
-    balByEmail[email] = {
-      hours: obHoursIdx !== -1 ? obValues[r][obHoursIdx] : "",
-      contributions: obContribIdx !== -1 ? obValues[r][obContribIdx] : "",
-    };
-  }
-
-  // 2) Otwórz arkusz członków i znajdź kolumny
-  const memSs = SpreadsheetApp.openById(CONFIG.USERS_SPREADSHEET_ID);
-  const memSheet = memSs.getSheetByName(TAB_USERS);
-  if (!memSheet) throw new Error('Brak zakładki "' + TAB_USERS + '"');
-  const memValues = memSheet.getDataRange().getValues();
-  const memHeaders = memValues[0].map((h) => normalizeHeader_(h));
-
-  let memEmailIdx = memHeaders.indexOf("e_mail");
-  if (memEmailIdx === -1) memEmailIdx = memHeaders.indexOf("email");
-  const memHoursIdx = memHeaders.indexOf("godzinki");
-  const memContribIdx = memHeaders.indexOf("skladki");
-  if (memEmailIdx === -1) throw new Error('Brak kolumny "E-mail" w arkuszu członków');
-  if (memHoursIdx === -1 && memContribIdx === -1) {
-    throw new Error('Brak kolumn "Godzinki"/"Składki" w arkuszu członków');
-  }
-
-  let filledHours = 0;
-  let filledContrib = 0;
-  for (let r = 1; r < memValues.length; r++) {
-    const email = String(memValues[r][memEmailIdx] || "").trim().toLowerCase();
-    if (!email || !balByEmail[email]) continue;
-    const bal = balByEmail[email];
-    if (memHoursIdx !== -1 && String(memValues[r][memHoursIdx] || "").trim() === "" && bal.hours !== "") {
-      memValues[r][memHoursIdx] = bal.hours;
-      filledHours++;
-    }
-    if (memContribIdx !== -1 && String(memValues[r][memContribIdx] || "").trim() === "" && bal.contributions !== "") {
-      memValues[r][memContribIdx] = bal.contributions;
-      filledContrib++;
-    }
-  }
-
-  // 3) Zapis z powrotem (cały zakres — prościej niż per-komórka)
-  memSheet.getRange(1, 1, memValues.length, memValues[0].length).setValues(memValues);
-
-  SpreadsheetApp.getUi().alert(
-    "Zasilenie arkusza członków zakończone.\n" +
-    "Wypełniono Godzinki: " + filledHours + "\n" +
-    "Wypełniono Składki: " + filledContrib
   );
 }

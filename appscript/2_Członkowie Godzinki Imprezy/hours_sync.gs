@@ -47,7 +47,10 @@ function importGodzinkiKorektyToFirestore() {
  * bilansie różni się od podanego — backend zaktualizuje mail w bilansie otwarcia
  * (przypadek rejestracji innym adresem niż w bilansie). Roli NIE zmienia.
  *
- * Logika w backendzie: task "opening.reconcile" z payload { email }.
+ * Opcjonalnie ID wiersza bilansu (kolumna „ID”) — ręczne powiązanie, gdy mail i imię/nazwisko
+ * w bilansie są inne niż w aplikacji (np. Darek ↔ Dariusz).
+ *
+ * Logika w backendzie: task "opening.reconcile" z payload { email, obId? }.
  */
 function reconcileOpeningBalanceByEmailPrompt() {
   var ui = SpreadsheetApp.getUi();
@@ -64,9 +67,24 @@ function reconcileOpeningBalanceByEmailPrompt() {
     return;
   }
 
+  var resp2 = ui.prompt(
+    "ID wiersza z bilansu otwarcia (opcjonalnie)",
+    "Zostaw puste, żeby szukać po mailu i po imieniu i nazwisku.\n" +
+    "Podaj ID (kolumna „ID” w bilansie otwarcia), jeśli osoba jest tam pod innym mailem lub inną formą imienia/nazwiska.",
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (resp2.getSelectedButton() !== ui.Button.OK) return;
+  var obId = String(resp2.getResponseText() || "").trim();
+  if (obId && !/^\d+$/.test(obId)) {
+    ui.alert("❌ ID wiersza bilansu musi być liczbą.");
+    return;
+  }
+
   requireSyncScopes_();
   try {
-    var r = callBackendSync_("opening.reconcile", { email: email });
+    var payload = { email: email };
+    if (obId) payload.obId = obId;
+    var r = callBackendSync_("opening.reconcile", payload);
     ui.alert("✅ Gotowe!\n\n" + (r && r.summary ? r.summary : "Operacja zakończona."));
   } catch (e) {
     ui.alert("❌ Nie udało się.\n\n" + (e && e.message ? e.message : String(e)));

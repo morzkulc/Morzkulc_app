@@ -1691,7 +1691,7 @@
 }
 
 
-/* ─── Fartuchy: plakietki materiału, decka R i komina ─── */
+/* ─── Fartuchy: plakietki materiału, decka (Freestyle/Key/Big/Huge) i komina ─── */
 .skirtBadges {
   display: inline-flex;
   align-items: center;
@@ -1731,9 +1731,9 @@
   padding: 0 8px;
   border-radius: 8px;
   color: #fff;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 800;
-  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 
 .skirtChimneyBadge {
@@ -1770,7 +1770,7 @@
   border-radius: 6px;
 }
 
-/* Karta kajaka: plakietka decka R obok serca. */
+/* Karta kajaka: plakietka decka obok serca. */
 .kayakHeadBadges {
   display: inline-flex;
   align-items: center;

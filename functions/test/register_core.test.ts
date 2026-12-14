@@ -151,7 +151,6 @@ describe("opening_balance_fields — helpery nagłówków bilansu", () => {
     });
     // Składki tylko z arkusza członków (users.syncFieldsFromSheet) — bilans ich nie zapisuje.
     expect(patch).toEqual({
-      hours: "14",
       schoolYear: "2024",
       legNr: "7",
       clubFunctions: "skarbnik",
@@ -159,9 +158,9 @@ describe("opening_balance_fields — helpery nagłówków bilansu", () => {
     });
   });
 
-  it("buildOpeningBalanceAdminPatch: null → null; wiersz bez pól → tylko hours='0'; founder=false gdy pole obecne i puste", () => {
+  it("buildOpeningBalanceAdminPatch: null → null; wiersz bez pól → null (godzinki nie w admin.*); founder=false gdy pole obecne i puste", () => {
     expect(buildOpeningBalanceAdminPatch(null)).toBeNull();
-    expect(buildOpeningBalanceAdminPatch({"Imię": "Jan"})).toEqual({hours: "0"});
-    expect(buildOpeningBalanceAdminPatch({"założyciel stowarzyszenia": ""})).toEqual({hours: "0", founder: false});
+    expect(buildOpeningBalanceAdminPatch({"Imię": "Jan"})).toBeNull();
+    expect(buildOpeningBalanceAdminPatch({"założyciel stowarzyszenia": ""})).toEqual({founder: false});
   });
 });
