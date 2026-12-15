@@ -1,6 +1,6 @@
 // Pasek „ile brakuje do uruchomienia basenu” (11.12.2026) — widoczny dla wszystkich,
 // na karcie terminu w module Basen i na ekranie startowym. Bez kwot: tylko liczba osób
-// (s.brakujeOsob z /api/basen/sessions — szacunek: każda osoba ≈ cena godziny basenowej).
+// (s.brakujeOsob z /api/basen/sessions — szacunek: każda osoba ≈ średnia wartość wejścia w sezonie).
 import { escapeHtml } from "/core/html_utils.js";
 
 const WEEKDAY_IN = ["w niedzielę", "w poniedziałek", "we wtorek", "w środę", "w czwartek", "w piątek", "w sobotę"];

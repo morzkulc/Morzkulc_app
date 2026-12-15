@@ -5,14 +5,14 @@ import * as admin from "firebase-admin";
 import {effectiveRoleKey} from "../modules/users/member_standing";
 import {norm} from "../modules/shared/text_utils";
 import {todayWarsawIso} from "../modules/shared/date_range_utils";
-import {BLACHY_COLLECTION, findInRegistry} from "../modules/blachy/blachy_registry";
+import {BLACHY_COLLECTION, findInRegistry, personKey} from "../modules/blachy/blachy_registry";
 import {
-  KANDYDATURY_COLLECTION, NOMINACJE_COLLECTION, NOMINUJACE_ROLE, OBSZARY, PROG_WYBORU, SEATS,
-  candidateKey, faza, isKapitula, kandydatLabel, validateNominacja,
+  KANDYDATURY_COLLECTION, NOMINACJE_COLLECTION, OBSZARY, PROG_WYBORU, SEATS,
+  candidateKey, canNominateRole, faza, isKapitula, kandydatLabel, validateNominacja,
 } from "../modules/blachy/blachy_procedura";
 import {
-  BlachyContext, castVote, compileKandydatury, enqueueJob, httpError, listKandydatury, loadBlachyContext,
-  openVoting, resetKandydatura, stateRef, userName,
+  BlachyContext, castVote, compileKandydatury, enqueueJob, glosowanieDoEff, httpError, listKandydatury, loadBlachyContext,
+  otworzGlosowanie, ponowneGlosowanie, stateRef, userName, zamknijGlosowanie,
 } from "../modules/blachy/blachy_service";
 
 type TokenCheck =
@@ -29,19 +29,20 @@ export type BlachyApiDeps = {
   today?: () => string;
 };
 
-type Me = {uid: string; email: string; name: string; role: string; status: string};
+/** role = rola efektywna (zawieszony → sympatyk); rawRole = rola z konta (do zgłaszania, regulamin v4 §3 pkt 2). */
+type Me = {uid: string; email: string; name: string; role: string; rawRole: string; status: string};
 
 const str = (v: any) => String(v == null ? "" : v).trim();
 const ts = () => admin.firestore.FieldValue.serverTimestamp();
 
 /**
- * /api/blachy/* — procedura nadawania Blach (regulamin v3.2):
+ * /api/blachy/* — procedura nadawania Blach (regulamin v4, bez przewodniczącego — wszystko automatycznie):
  *  GET  stan        — faza, terminy, skład Kapituły, moje zgłoszenia, uprawnienia
- *  POST nominacja   — add / update / withdraw (aktualni członkowie, okno nominacji)
- *  GET  kapitula    — zestawienie kandydatur + głosowanie (tylko skład Kapituły)
- *  POST kapitula    — conflict / unconflict / merge / invalidate / restore / open / vote / uzasadnienie / reset
+ *  POST nominacja   — add / update / withdraw (członkowie, także zawieszeni; okno nominacji)
+ *  GET  kapitula    — rekomendacje + moje głosowanie; wyniki dopiero po zamknięciu (tylko skład Kapituły)
+ *  POST kapitula    — vote / uzasadnienie
  *  GET  zarzad      — wyniki do zatwierdzenia (rola zarząd)
- *  POST zarzad      — approve / return / accept_manual / announce
+ *  POST zarzad      — approve / return (automatyczne ponowne głosowanie) / accept_manual / announce
  *  GET  przyjecie   — link z maila do wyróżnionego (bez logowania; token)
  */
 export async function handleBlachyApi(req: Request, res: Response, deps: BlachyApiDeps) {
@@ -70,6 +71,7 @@ export async function handleBlachyApi(req: Request, res: Response, deps: BlachyA
         email: norm(tokenCheck.decoded.email || u.email).toLowerCase(),
         name: userName(u),
         role: effectiveRoleKey(u),
+        rawRole: norm(u.role_key),
         status: norm(u.status_key),
       };
       const ctx = await loadBlachyContext(db, today);
@@ -78,8 +80,8 @@ export async function handleBlachyApi(req: Request, res: Response, deps: BlachyA
       if (key === "POST nominacja") return void res.status(200).json(await nominacja(db, ctx, me, today, req.body));
       if (key === "GET kapitula") return void res.status(200).json(await kapitulaGet(db, ctx, me, today));
       if (key === "POST kapitula") return void res.status(200).json(await kapitulaPost(db, ctx, me, today, req.body));
-      if (key === "GET zarzad") return void res.status(200).json(await zarzadGet(db, ctx, me));
-      if (key === "POST zarzad") return void res.status(200).json(await zarzadPost(db, ctx, me, req.body));
+      if (key === "GET zarzad") return void res.status(200).json(await zarzadGet(db, ctx, me, today));
+      if (key === "POST zarzad") return void res.status(200).json(await zarzadPost(db, ctx, me, today, req.body));
       res.status(404).json({error: "Not found"});
     } catch (err: any) {
       if (err?.status) {
@@ -92,7 +94,7 @@ export async function handleBlachyApi(req: Request, res: Response, deps: BlachyA
   });
 }
 
-const canNominate = (me: Me) => NOMINUJACE_ROLE.includes(me.role) && me.status === "status_aktywny";
+const canNominate = (me: Me) => canNominateRole(me.rawRole, me.status);
 
 async function usersByEmail(db: FirebaseFirestore.Firestore) {
   const s = await db.collection("users_active").get();
@@ -133,13 +135,14 @@ async function stan(db: FirebaseFirestore.Firestore, ctx: BlachyContext, me: Me,
 
   return {
     ok: true, rok: cfg.rok, faza: f, wlaczona: cfg.wlaczona,
-    terminy: {nominacjeOd: cfg.nominacjeOd, nominacjeDo: cfg.nominacjeDo, weryfikacjaDo: cfg.weryfikacjaDo,
-      glosowanieDo: cfg.glosowanieDo, zatwierdzenieDo: cfg.zatwierdzenieDo},
-    kapitula: cfg.kapitula.map((s) => ({seat: s.seat, czlonek: nameOf(s.czlonek), zastepca: nameOf(s.zastepca)})),
-    przewodniczacy: nameOf(cfg.przewodniczacy),
+    terminy: {nominacjeOd: cfg.nominacjeOd, nominacjeDo: cfg.nominacjeDo, glosowanieOd: cfg.glosowanieOd,
+      glosowanieDo: glosowanieDoEff(cfg, st), zatwierdzenieDo: cfg.zatwierdzenieDo},
+    ponowne: Boolean(st.ponowne?.do) && !st.wynikiAt,
+    kapitula: cfg.kapitula.map(nameOf),
     obszary: OBSZARY,
     canNominate: f === "nominacje" && canNominate(me),
     isKapitula: isKapitula(cfg, me.email),
+    kapitulaOk: cfg.kapitulaOk,
     isZarzad: me.role === "rola_zarzad",
     ogloszono: Boolean(st.ogloszenieAt),
     moje,
@@ -151,7 +154,7 @@ async function stan(db: FirebaseFirestore.Firestore, ctx: BlachyContext, me: Me,
 async function nominacja(db: FirebaseFirestore.Firestore, ctx: BlachyContext, me: Me, today: string, body: any) {
   const {cfg} = ctx;
   if (faza(cfg, today) !== "nominacje") throw httpError(409, "Nominacje są zamknięte");
-  if (!canNominate(me)) throw httpError(403, "Kandydatów zgłaszają aktualni członkowie Klubu");
+  if (!canNominate(me)) throw httpError(403, "Kandydatów zgłaszają członkowie Klubu");
   const action = norm(body?.action);
   const col = db.collection(NOMINACJE_COLLECTION);
 
@@ -183,6 +186,14 @@ async function nominacja(db: FirebaseFirestore.Firestore, ctx: BlachyContext, me
     memberId = u.memberId ?? null;
   }
   if (kandydat.uid === me.uid || (kandydat.email && kandydat.email === me.email)) throw httpError(409, "Nie można zgłosić samego siebie (§3 pkt 2)");
+  if (!kandydat.uid) {
+    // Osoba z kontem tylko z listy — inaczej zgłoszenia na nią nie połączą się automatycznie.
+    const pk = personKey(kandydat.imie, kandydat.nazwisko);
+    const users = (await db.collection("users_active").get()).docs.map((d) => d.data() as any);
+    if (users.some((u) => personKey(str(u.profile?.firstName), str(u.profile?.lastName)) === pk)) {
+      throw httpError(409, "Ta osoba ma konto w aplikacji: wybierz ją z listy");
+    }
+  }
   const hit = findInRegistry(await registry(db), {email: kandydat.email, memberId, imie: kandydat.imie, nazwisko: kandydat.nazwisko});
   if (hit) throw httpError(409, "Ta osoba ma już Blachę Klubową (Rejestr Blach)");
 
@@ -204,50 +215,56 @@ async function nominacja(db: FirebaseFirestore.Firestore, ctx: BlachyContext, me
 function requireKapitula(ctx: BlachyContext, me: Me) {
   if (!isKapitula(ctx.cfg, me.email)) throw httpError(403, "Tylko dla składu Kapituły");
 }
-function requirePrzewodniczacy(ctx: BlachyContext, me: Me) {
-  if (!ctx.cfg.przewodniczacy || ctx.cfg.przewodniczacy !== me.email) throw httpError(403, "Tylko przewodniczący Kapituły");
+
+/** Wszystko automatycznie: otwarcie w oknie z SETUP, zamknięcie przy komplecie albo po terminie. */
+async function syncGlosowanie(db: FirebaseFirestore.Firestore, ctx: BlachyContext, today: string) {
+  await otworzGlosowanie(db, ctx.cfg, today);
+  await zamknijGlosowanie(db, ctx.cfg, today);
 }
 
 async function kapitulaGet(db: FirebaseFirestore.Firestore, ctx: BlachyContext, me: Me, today: string) {
   requireKapitula(ctx, me);
   const {cfg} = ctx;
   const f = faza(cfg, today);
-  if (f !== "przed" && f !== "nominacje" && f !== "wylaczona") await compileKandydatury(db, cfg.rok);
-  const st = (await stateRef(db, cfg.rok).get()).data() as any || {};
-  const kands = await listKandydatury(db, cfg.rok);
-  const items = [];
-  for (const k of kands) {
-    const noms = await Promise.all((k.nominacjeIds || []).map((id: string) => db.collection(NOMINACJE_COLLECTION).doc(id).get()));
-    const mySeat = Object.entries(k.glosujacy || {}).find(([, e]) => e === me.email)?.[0] || null;
-    items.push({
-      id: k.id, label: k.label, spozaKlubu: !str(k.kandydat?.uid), status: k.status,
-      nominacje: noms.filter((s) => s.exists).map((s) => {
-        const n = s.data() as any;
-        return {autor: str(n.autorName) || str(n.autorEmail), obszary: n.obszary || [], zaslugi: n.zaslugi, uzasadnienie: n.uzasadnienie};
-      }),
-      wylaczonyJa: (k.wylaczeni || []).includes(me.email),
-      glosujeJa: Boolean(mySeat),
-      oddalemJa: Boolean(mySeat && (k.oddali || []).includes(mySeat)),
-      oddane: (k.oddali || []).length,
-      // Sumy dopiero po oddaniu wszystkich głosów — brak wyników cząstkowych.
-      wynik: k.status === "zakonczone" ? k.wynik : null,
-      decyzja: k.decyzja || null,
-      uzasadnienieKapituly: str(k.uzasadnienieKapituly),
-      przyjecie: k.przyjecie?.status || null,
-    });
+  if (f !== "przed" && f !== "nominacje" && f !== "wylaczona") {
+    await compileKandydatury(db, cfg.rok);
+    await syncGlosowanie(db, ctx, today);
   }
+  const st = (await stateRef(db, cfg.rok).get()).data() as any || {};
+  const wyniki = Boolean(st.wynikiAt);
+  const kands = await listKandydatury(db, cfg.rok);
+  const mySeat = (k: any) => Object.entries(k.glosujacy || {}).find(([, e]) => e === me.email)?.[0] || null;
+  const otwarte = kands.filter((k) => k.status === "otwarte");
+  const doZaglosowania = otwarte.filter((k) => {
+    const s = mySeat(k);
+    return s && !(k.oddali || []).includes(s);
+  }).length;
   return {
-    ok: true, rok: cfg.rok, faza: f, isPrzewodniczacy: cfg.przewodniczacy === me.email,
-    seats: SEATS, prog: PROG_WYBORU,
+    ok: true, rok: cfg.rok, faza: f, seats: SEATS, prog: PROG_WYBORU,
+    kapitulaOk: cfg.kapitulaOk,
+    glosowanieOd: cfg.glosowanieOd, glosowanieDo: glosowanieDoEff(cfg, st),
+    glosowanie: otwarte.length > 0, wyniki, doZaglosowania, otwarte: otwarte.length,
     zwrot: st.zwrot?.powod || null, zatwierdzono: Boolean(st.zatwierdzenie), ogloszono: Boolean(st.ogloszenieAt),
-    kandydatury: items,
+    // Bez liczby zgłoszeń, autorów i postępu innych osób — tylko rekomendacja i MÓJ głos.
+    kandydatury: kands.map((k) => {
+      const s = mySeat(k);
+      return {
+        id: k.id, label: k.label, spozaKlubu: !str(k.kandydat?.uid), status: k.status,
+        rekomendacja: k.rekomendacja || null,
+        mogeGlosowac: k.status === "otwarte" && Boolean(s) && !(k.oddali || []).includes(s as string),
+        oddalemJa: Boolean(s && (k.oddali || []).includes(s)),
+        wynik: wyniki && k.status === "zakonczone" ? k.wynik : null,
+        decyzja: wyniki && k.status === "zakonczone" ? k.decyzja : null,
+        uzasadnienieKapituly: wyniki ? str(k.uzasadnienieKapituly) : "",
+        przyjecie: k.przyjecie?.status || null,
+      };
+    }),
   };
 }
 
 async function kapitulaPost(db: FirebaseFirestore.Firestore, ctx: BlachyContext, me: Me, today: string, body: any) {
   requireKapitula(ctx, me);
   const {cfg} = ctx;
-  const f = faza(cfg, today);
   const action = norm(body?.action);
   const ref = db.collection(KANDYDATURY_COLLECTION).doc(str(body?.id));
   const snap = await ref.get();
@@ -255,82 +272,37 @@ async function kapitulaPost(db: FirebaseFirestore.Firestore, ctx: BlachyContext,
   const k = snap.data() as any;
   if (k.rok !== cfg.rok) throw httpError(409, "Kandydatura z innego roku");
   const st = (await stateRef(db, cfg.rok).get()).data() as any || {};
-  if (st.zatwierdzenie && action !== "vote") throw httpError(409, "Wyniki są już zatwierdzone przez Zarząd");
-  const weryfikacja = () => {
-    if (k.status !== "do_weryfikacji") throw httpError(409, "Kandydatura nie jest w weryfikacji");
-  };
 
-  switch (action) {
-  case "conflict":
-  case "unconflict": {
-    weryfikacja();
-    const set = new Set<string>(k.wylaczeni || []);
-    if (action === "conflict") set.add(me.email);
-    else set.delete(me.email);
-    await ref.update({wylaczeni: [...set], updatedAt: ts()});
-    return {ok: true};
-  }
-  case "merge": {
-    requirePrzewodniczacy(ctx, me);
-    weryfikacja();
-    const intoRef = db.collection(KANDYDATURY_COLLECTION).doc(str(body?.into));
-    const into = await intoRef.get();
-    if (!into.exists || (into.data() as any).status !== "do_weryfikacji" || intoRef.id === ref.id) throw httpError(409, "Wybierz inną kandydaturę w weryfikacji");
-    const ids: string[] = k.nominacjeIds || [];
-    await intoRef.update({nominacjeIds: [...((into.data() as any).nominacjeIds || []), ...ids], updatedAt: ts()});
-    for (const id of ids) await db.collection(NOMINACJE_COLLECTION).doc(id).update({kandydaturaId: intoRef.id});
-    await ref.delete();
-    return {ok: true};
-  }
-  case "invalidate":
-    requirePrzewodniczacy(ctx, me);
-    weryfikacja();
-    await ref.update({status: "nieprawidlowa", updatedAt: ts()});
-    return {ok: true};
-  case "restore":
-    requirePrzewodniczacy(ctx, me);
-    if (k.status !== "nieprawidlowa") throw httpError(409, "Kandydatura nie jest odrzucona");
-    await ref.update({status: "do_weryfikacji", updatedAt: ts()});
-    return {ok: true};
-  case "open": {
-    requirePrzewodniczacy(ctx, me);
-    if (f !== "weryfikacja" && f !== "glosowanie") throw httpError(409, "Głosowanie odbywa się po zamknięciu nominacji, do końca terminu głosowania");
-    return {ok: true, status: await openVoting(db, cfg, ref.id)};
-  }
-  case "vote": {
+  if (action === "vote") {
     const glos = norm(body?.glos);
     if (glos !== "tak" && glos !== "nie") throw httpError(400, "Głos: tak albo nie");
-    return {ok: true, ...(await castVote(db, ref.id, me.email, glos))};
+    if (today > glosowanieDoEff(cfg, st)) throw httpError(409, "Głosowanie zakończone");
+    await castVote(db, ref.id, me.email, glos);
+    await zamknijGlosowanie(db, cfg, today);
+    return {ok: true};
   }
-  case "uzasadnienie": {
-    requirePrzewodniczacy(ctx, me);
-    if (k.decyzja !== "wybrany") throw httpError(409, "Uzasadnienie dotyczy kandydatów wybranych");
+  if (action === "uzasadnienie") {
+    if (!st.wynikiAt || k.decyzja !== "wybrany") throw httpError(409, "Uzasadnienie dotyczy kandydatów wybranych, po zakończeniu głosowania");
+    if (st.zatwierdzenie) throw httpError(409, "Wyniki są już zatwierdzone przez Zarząd");
     await ref.update({uzasadnienieKapituly: str(body?.text).slice(0, 4000), updatedAt: ts()});
     return {ok: true};
   }
-  case "reset":
-    requirePrzewodniczacy(ctx, me);
-    if (!st.zwrot) throw httpError(409, "Ponowne rozpatrzenie tylko po zwrocie sprawy przez Zarząd");
-    await resetKandydatura(db, ref.id);
-    return {ok: true};
-  default:
-    throw httpError(400, "Nieznana akcja");
-  }
+  throw httpError(400, "Nieznana akcja");
 }
 
 // ── Zarząd (§5 pkt 5, 7) ────────────────────────────────────────────────────
-async function zarzadGet(db: FirebaseFirestore.Firestore, ctx: BlachyContext, me: Me) {
+async function zarzadGet(db: FirebaseFirestore.Firestore, ctx: BlachyContext, me: Me, today: string) {
   if (me.role !== "rola_zarzad") throw httpError(403, "Tylko Zarząd");
   const {cfg} = ctx;
+  await syncGlosowanie(db, ctx, today);
   const st = (await stateRef(db, cfg.rok).get()).data() as any || {};
   const kands = await listKandydatury(db, cfg.rok);
-  const rozpatrywane = kands.filter((k) => k.status !== "nieprawidlowa");
   return {
     ok: true, rok: cfg.rok,
-    // Bez liczby kandydatur (tajna, §6 pkt 2): tylko czy Kapituła skończyła i kogo wybrała.
-    gotowe: !rozpatrywane.some((k) => k.status === "do_weryfikacji" || k.status === "otwarte"),
-    // Zarząd widzi wyłącznie wybranych (reszta jest tajna, §6 pkt 2).
-    wybrani: rozpatrywane.filter((k) => k.decyzja === "wybrany").map((k) => ({
+    // Bez liczby kandydatur (tajna, §7): tylko czy głosowanie się skończyło i kogo wybrano.
+    gotowe: gotowe(st, kands, cfg.glosowanieDo, today),
+    // Zarząd widzi wyłącznie wybranych (reszta jest tajna, §7).
+    wybrani: (st.wynikiAt ? kands : []).filter((k) => k.decyzja === "wybrany").map((k) => ({
       id: k.id, label: k.label, uzasadnienie: str(k.uzasadnienieKapituly), przyjecie: k.przyjecie?.status || null,
       maMail: Boolean(str(k.kandydat?.email)),
     })),
@@ -340,18 +312,23 @@ async function zarzadGet(db: FirebaseFirestore.Firestore, ctx: BlachyContext, me
   };
 }
 
-async function zarzadPost(db: FirebaseFirestore.Firestore, ctx: BlachyContext, me: Me, body: any) {
+/** Głosowanie zakończone (wyniki odsłonięte) albo nie było kandydatów, a okno minęło. */
+function gotowe(st: any, kands: any[], glosowanieDo: string, today: string): boolean {
+  return Boolean(st.wynikiAt) || (!kands.length && today > glosowanieDo);
+}
+
+async function zarzadPost(db: FirebaseFirestore.Firestore, ctx: BlachyContext, me: Me, today: string, body: any) {
   if (me.role !== "rola_zarzad") throw httpError(403, "Tylko Zarząd");
   const {cfg} = ctx;
   const sRef = stateRef(db, cfg.rok);
   const st = (await sRef.get()).data() as any || {};
   if (st.ogloszenieAt) throw httpError(409, "Wyniki już ogłoszone");
-  const kands = (await listKandydatury(db, cfg.rok)).filter((k) => k.status !== "nieprawidlowa");
+  const kands = await listKandydatury(db, cfg.rok);
   const wybrani = kands.filter((k) => k.decyzja === "wybrany");
   const action = norm(body?.action);
 
   if (action === "approve") {
-    if (kands.some((k) => k.status === "do_weryfikacji" || k.status === "otwarte")) throw httpError(409, "Kapituła nie zakończyła głosowań");
+    if (!gotowe(st, kands, cfg.glosowanieDo, today)) throw httpError(409, "Kapituła nie zakończyła głosowania");
     if (wybrani.some((k) => !str(k.uzasadnienieKapituly))) throw httpError(409, "Kapituła nie dodała uzasadnień dla wszystkich wybranych");
     const uchwala = str(body?.uchwala).slice(0, 200);
     if (!uchwala) throw httpError(400, "Podaj numer / datę uchwały");
@@ -362,8 +339,12 @@ async function zarzadPost(db: FirebaseFirestore.Firestore, ctx: BlachyContext, m
   if (action === "return") {
     const powod = str(body?.powod).slice(0, 2000);
     if (!powod) throw httpError(400, "Podaj, który przepis regulaminu został naruszony");
+    if (!st.wynikiAt) throw httpError(409, "Zwrot możliwy po zakończeniu głosowania Kapituły");
+    // Zarząd zna tylko wybranych — może wskazać ich albo (pusta lista) zwrócić całe głosowanie.
+    const ids = (Array.isArray(body?.ids) ? body.ids : []).map(str).filter((id: string) => wybrani.some((w) => w.id === id));
+    const n = await ponowneGlosowanie(db, cfg, today, ids);
     await sRef.set({zwrot: {powod, by: me.email, at: ts()}, zatwierdzenie: admin.firestore.FieldValue.delete()}, {merge: true});
-    return {ok: true};
+    return {ok: true, ponowne: n};
   }
   if (action === "accept_manual") {
     const k = wybrani.find((x) => x.id === str(body?.id));

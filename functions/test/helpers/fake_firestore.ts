@@ -286,7 +286,12 @@ export class FakeDocumentReference {
     const existing = store.get(this.id);
     const resolved = resolveValue(existing, data) as Data;
     if (opts?.merge && existing) {
-      store.set(this.id, deepMerge(existing, resolved));
+      // FieldValue.delete() w set(..., {merge}) usuwa pole (jak w Firestore) — resolveValue je odfiltrowuje.
+      const merged = deepMerge(existing, resolved);
+      for (const [k, v] of Object.entries(data)) {
+        if ((v as any)?.methodName === "FieldValue.delete") delete merged[k];
+      }
+      store.set(this.id, merged);
     } else {
       store.set(this.id, resolved);
     }

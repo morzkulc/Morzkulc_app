@@ -652,6 +652,10 @@ function renderHomeProfile({ viewEl, ctx }) {
           <input id="notifyEventsUpcomingInteresting" type="checkbox" />
           <label for="notifyEventsUpcomingInteresting">Zbliżająca się impreza, która mnie interesuje</label>
         </div>
+        <div class="checkRow">
+          <input id="notifyBasenStatus" type="checkbox" />
+          <label for="notifyBasenStatus">Basen, na który mam zapis, odbędzie się (o odwołaniu mail przychodzi zawsze)</label>
+        </div>
         ${(!isKursant && !dash.isSympatyk) ? `
         <div class="checkRow">
           <input id="notifyDuesReminder" type="checkbox" />
@@ -890,6 +894,7 @@ function wireNotificationPrefs(viewEl, ctx) {
     eventsUpcoming: viewEl.querySelector("#notifyEventsUpcoming"),
     eventsUpcomingInteresting: viewEl.querySelector("#notifyEventsUpcomingInteresting"),
     duesReminder: viewEl.querySelector("#notifyDuesReminder"),
+    basenStatus: viewEl.querySelector("#notifyBasenStatus"),
   };
   if (!checkboxes.eventsNew && !checkboxes.eventsUpcoming && !checkboxes.eventsUpcomingInteresting) return;
 

@@ -127,6 +127,8 @@ describe("getBasenVars — setup/vars_basen", () => {
       basen_koszt_terminu: 350,
       basen_max_strata_terminu: 105,
       basen_budzet_sezonu: 2000,
+      basen_nadwyzka_procent: 10,
+      basen_min_wejsc: 8,
       basen_max_dni_naprzod: 4,
       basen_koniec_sezonu: "",
       basen_karnet_5_godzinki: 3,

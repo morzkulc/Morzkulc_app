@@ -3,14 +3,15 @@ import {ServiceTask} from "../types";
 import {minusDays, todayWarsawIso} from "../../modules/shared/date_range_utils";
 import {BLACHY_COLLECTION} from "../../modules/blachy/blachy_registry";
 import {
-  DNI_DO_USUNIECIA, NOMINACJE_COLLECTION, dzienPrzypomnienia, kandydatLabel, kapitulaEmails, nextNumer,
+  DNI_DO_USUNIECIA, NOMINACJE_COLLECTION, dzienPrzypomnienia, dzienPrzypomnieniaGlosowania, kandydatLabel, kapitulaEmails, nextNumer,
 } from "../../modules/blachy/blachy_procedura";
 import {
   mailDossier, mailNominacjaPotwierdzenie, mailOgloszenie, mailOtwarcie, mailPrzyjecie, mailPrzypomnienie,
-  mailRozpatrzona, mailZamkniecie,
+  mailPrzypomnienieGlosowania, mailRozpatrzona, mailZamkniecie,
 } from "../../modules/blachy/blachy_mail";
 import {
-  acceptanceToken, buildDossier, compileKandydatury, listKandydatury, loadBlachyContext, purgeRok, stateRef,
+  acceptanceToken, brakujacyGlosujacy, buildDossier, compileKandydatury, glosowanieDoEff, listKandydatury, loadBlachyContext,
+  otworzGlosowanie, purgeRok, stateRef, userName, zamknijGlosowanie,
 } from "../../modules/blachy/blachy_service";
 
 const str = (v: any) => String(v == null ? "" : v).trim();
@@ -19,13 +20,15 @@ const ts = () => admin.firestore.FieldValue.serverTimestamp();
 type DailyPayload = {today?: string};
 
 /**
- * Codziennie (scheduler blachyDaily): maile na listę w terminach z SETUP (otwarcie, przypomnienie,
- * zamknięcie), po zamknięciu nominacji — kandydatury + JEDNO zestawienie do każdego członka Kapituły,
- * 14 dni po ogłoszeniu — usunięcie wszystkich danych o zgłoszonych (§6 pkt 2). Każdy krok raz (znaczniki w blachy_procedura/{rok}).
+ * Codziennie (scheduler blachyDaily), wszystko automatycznie (regulamin v4): maile na listę w terminach z SETUP
+ * (otwarcie, przypomnienie, zamknięcie), po zamknięciu nominacji — rekomendacje + JEDNO zestawienie do każdej osoby
+ * z Kapituły, otwarcie głosowania w oknie z SETUP, przypomnienie N dni przed końcem (kto nie oddał wszystkich głosów),
+ * zamknięcie po terminie (brak głosu = NIE), 14 dni po ogłoszeniu — usunięcie danych o zgłoszonych (§7).
+ * Każdy krok raz (znaczniki w blachy_procedura/{rok}).
  */
 export const blachyDailyTask: ServiceTask<DailyPayload> = {
   id: "blachy.daily",
-  description: "Procedura Blach: maile na listę (otwarcie/przypomnienie/zamknięcie), zestawienie dla Kapituły, sprzątanie po ogłoszeniu.",
+  description: "Procedura Blach: maile na listę, rekomendacje dla Kapituły, otwarcie/przypomnienie/zamknięcie głosowania, sprzątanie po ogłoszeniu.",
   validate: () => undefined,
   run: async (payload, ctx) => {
     const today = str(payload?.today) || todayWarsawIso();
@@ -59,6 +62,20 @@ export const blachyDailyTask: ServiceTask<DailyPayload> = {
       await send(bctx.listaEmail, mailZamkniecie(cfg));
       await mark("zestawienieAt");
     }
+    if (!ctx.dryRun && await otworzGlosowanie(ctx.firestore, cfg, today)) done.push("glosowanieOtwarte");
+    const glosDo = glosowanieDoEff(cfg, st);
+    const przypKey = `przypomnienieGlosowania_${glosDo}`;
+    if (!st.wynikiAt && !st[przypKey] && today >= dzienPrzypomnieniaGlosowania(cfg, glosDo) && today <= glosDo) {
+      const brak = brakujacyGlosujacy(await listKandydatury(ctx.firestore, cfg.rok));
+      if (brak.length) {
+        const users = await ctx.firestore.collection("users_active").get();
+        const name = new Map(users.docs.map((d) => [str((d.data() as any).email).toLowerCase(), userName(d.data())]));
+        const m = mailPrzypomnienieGlosowania(cfg.rok, glosDo, brak.map((e) => name.get(e) || e), bctx.appUrl);
+        for (const e of kapitulaEmails(cfg)) await send(e, m);
+        await mark(przypKey);
+      }
+    }
+    if (!ctx.dryRun && await zamknijGlosowanie(ctx.firestore, cfg, today)) done.push("wyniki");
     if (st.ogloszenieAt?.toDate && !st.usunietoAt) {
       const ogl = st.ogloszenieAt.toDate().toLocaleDateString("en-CA", {timeZone: "Europe/Warsaw"});
       if (minusDays(today, DNI_DO_USUNIECIA) >= ogl) {
@@ -89,7 +106,7 @@ export const blachyNominacjaMailTask: ServiceTask<{id: string}> = {
   },
 };
 
-/** Po zatwierdzeniu przez Zarząd: prośba do wyróżnionych o potwierdzenie przyjęcia (§5 pkt 7). */
+/** Po zatwierdzeniu przez Zarząd: prośba do wyróżnionych o potwierdzenie przyjęcia (§6 pkt 2). */
 export const blachyRequestAcceptanceTask: ServiceTask<{rok: number}> = {
   id: "blachy.requestAcceptance",
   description: "Maile do wyróżnionych z prośbą o potwierdzenie przyjęcia Blachy.",
@@ -121,7 +138,7 @@ export const blachyRequestAcceptanceTask: ServiceTask<{rok: number}> = {
 };
 
 /**
- * Ogłoszenie (§6 pkt 2–4): wpis przyjętych do Rejestru (kolejne numery od 40), mail na listę
+ * Ogłoszenie (regulamin v4 §7): wpis przyjętych do Rejestru (kolejne numery od 40), mail na listę
  * (wyłącznie wyróżnieni i uzasadnienia), mail do każdego zgłaszającego, protokół (tylko wyróżnieni).
  */
 export const blachyAnnounceTask: ServiceTask<{rok: number}> = {
@@ -137,7 +154,7 @@ export const blachyAnnounceTask: ServiceTask<{rok: number}> = {
     const st = (await sRef.get()).data() as any || {};
     if (st.ogloszenieAt) return {ok: true, message: "Już ogłoszone"};
     const bctx = await loadBlachyContext(db, todayWarsawIso());
-    const kands = (await listKandydatury(db, rok)).filter((k) => k.status !== "nieprawidlowa");
+    const kands = await listKandydatury(db, rok);
     const wybrani = kands.filter((k) => k.decyzja === "wybrany" && k.przyjecie?.status === "przyjeta");
 
     const reg = await db.collection(BLACHY_COLLECTION).get();

@@ -1,14 +1,16 @@
 /**
- * Procedura nadawania Blach (regulamin v3.2 §3–§6): konfiguracja z SETUP (Vars_CZLONKOWIE →
- * setup/vars_members), fazy roku, miejsca w Kapitule, klucze kandydatów, zestawienie dla Kapituły.
+ * Procedura nadawania Blach (regulamin v4, 14.12.2026): konfiguracja z SETUP (Vars_CZLONKOWIE →
+ * setup/vars_members), fazy roku, Kapituła (5 e-maili z listy, bez zastępców i przewodniczącego),
+ * klucze kandydatów, jedna rekomendacja na kandydata (bez autorów i liczby zgłoszeń).
  *
  * Kolekcje:
- *  - blachy_procedura/{rok}         — stan roku: znaczniki maili, zatwierdzenie/zwrot Zarządu, ogłoszenie, protokół,
- *  - blachy_nominacje/{id}          — zgłoszenia (tajne: autor + Kapituła),
- *  - blachy_kandydatury/{rok}_{key} — zgłoszenia zebrane per kandydat + głosowanie,
+ *  - blachy_procedura/{rok}         — stan roku: znaczniki maili, otwarcie/wyniki głosowania, zwrot/zatwierdzenie Zarządu, ogłoszenie, protokół,
+ *  - blachy_nominacje/{id}          — zgłoszenia (tajne: widzi je tylko autor; Kapituła dostaje wyłącznie rekomendację),
+ *  - blachy_kandydatury/{rok}_{key} — zgłoszenia zebrane per kandydat, zamrożona rekomendacja, głosowanie,
  *  - blachy_kandydatury/{id}/tajne/wynik — WYŁĄCZNIE sumy TAK/NIE (bez powiązania osoba↔głos).
  */
 import {minusDays} from "../shared/date_range_utils";
+import {MEMBER_ROLE_KEYS} from "../users/member_standing";
 import {personKey} from "./blachy_registry";
 import {ARCHIWUM_MAX_NR} from "./blachy_archiwum_2025";
 
@@ -25,8 +27,13 @@ export const OBSZARY = [
   "Współpraca międzyklubowa",
 ];
 
-/** Role, które mogą zgłaszać kandydatów (decyzja D1: aktualni członkowie). */
-export const NOMINUJACE_ROLE = ["rola_czlonek", "rola_zarzad", "rola_kr"];
+/** Zgłaszają członkowie Klubu (członek, kandydat, Zarząd, KR) — także zawieszeni (regulamin v4 §3 pkt 2). */
+export const NOMINUJACE_STATUSY = ["status_aktywny", "status_zawieszony"];
+
+/** Uprawnienie do zgłaszania liczone z SUROWEJ roli (effectiveRoleKey robi z zawieszonego sympatyka). */
+export function canNominateRole(roleKey: string, statusKey: string): boolean {
+  return MEMBER_ROLE_KEYS.includes(str(roleKey)) && NOMINUJACE_STATUSY.includes(str(statusKey));
+}
 
 /** Numeracja nowych blach: kolejne po archiwum klubowym (00–39 → od 40). */
 export const PIERWSZY_NUMER = ARCHIWUM_MAX_NR + 1;
@@ -37,10 +44,9 @@ export const PIERWSZY_NUMER = ARCHIWUM_MAX_NR + 1;
  */
 export const DNI_DO_USUNIECIA = 14;
 
+/** Kapituła liczy dokładnie 5 osób; Blachę daje co najmniej 4 TAK. Brak głosu = NIE. */
 export const SEATS = 5;
 export const PROG_WYBORU = 4;
-
-export type Seat = {seat: number; czlonek: string; zastepca: string};
 
 export type BlachyConfig = {
   wlaczona: boolean;
@@ -48,16 +54,34 @@ export type BlachyConfig = {
   rok: number;
   nominacjeOd: string;
   nominacjeDo: string;
-  weryfikacjaDo: string;
+  glosowanieOd: string;
   glosowanieDo: string;
   zatwierdzenieDo: string;
   przypomnienieDni: number;
-  kapitula: Seat[];
-  przewodniczacy: string;
+  /** Ile dni przed końcem okna głosowania przypomnienie do Kapituły (lista osób bez kompletu głosów). */
+  przypomnienieGlosowaniaDni: number;
+  /** Długość ponownego głosowania po zwrocie przez Zarząd. */
+  ponowneDni: number;
+  /** E-maile Kapituły w kolejności z SETUP (indeks + 1 = numer miejsca w zapisie „oddali”). */
+  kapitula: string[];
+  /** Dokładnie 5 różnych, poprawnych e-maili — inaczej głosowanie się nie otwiera. */
+  kapitulaOk: boolean;
 };
 
 const str = (v: any) => String(v == null ? "" : v).trim();
 const email = (v: any) => str(v).toLowerCase();
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const posInt = (v: any, def: number) => {
+  const n = Number(str(v));
+  return Number.isInteger(n) && n > 0 ? n : def;
+};
+
+/** „a@x.pl, b@x.pl; c@x.pl” → lista e-maili (małe litery, bez pustych). */
+export function parseKapitula(raw: any): {list: string[]; ok: boolean} {
+  const list = str(raw).split(/[\s,;]+/).map(email).filter(Boolean);
+  const ok = list.length === SEATS && new Set(list).size === SEATS && list.every((e) => EMAIL_RE.test(e));
+  return {list, ok};
+}
 const bool = (v: any) => ["true", "tak", "1", "yes"].includes(str(v).toLowerCase());
 
 /** „09-01" / „01.09" / „2027-09-01" → „{rok}-09-01"; inaczej "". */
@@ -77,11 +101,7 @@ export function parseBlachyConfig(vars: Record<string, any> | null | undefined, 
   const v = (k: string) => vars?.[k]?.value;
   const rok = Number(todayIso.slice(0, 4));
   const d = (k: string, def: string) => dayOfYear(v(k), rok) || `${rok}-${def}`;
-  const kapitula: Seat[] = [];
-  for (let i = 1; i <= SEATS; i++) {
-    kapitula.push({seat: i, czlonek: email(v(`blachy_kapitula_${i}`)), zastepca: email(v(`blachy_kapitula_zastepca_${i}`))});
-  }
-  const dni = Number(str(v("blachy_przypomnienie_dni")));
+  const kap = parseKapitula(v("blachy_kapitula"));
   return {
     wlaczona: bool(v("blachy_procedura")),
     // Brak zmiennej = Zarząd/KR edytują Rejestr (okres uzupełniania danych); FALSE = tylko Kapituła.
@@ -89,22 +109,25 @@ export function parseBlachyConfig(vars: Record<string, any> | null | undefined, 
     rok,
     nominacjeOd: d("blachy_nominacje_od", "09-01"),
     nominacjeDo: d("blachy_nominacje_do", "09-30"),
-    weryfikacjaDo: d("blachy_weryfikacja_do", "10-15"),
+    glosowanieOd: d("blachy_glosowanie_od", "10-01"),
     glosowanieDo: d("blachy_glosowanie_do", "10-31"),
     zatwierdzenieDo: d("blachy_zatwierdzenie_do", "11-15"),
-    przypomnienieDni: Number.isInteger(dni) && dni > 0 ? dni : 7,
-    kapitula,
-    przewodniczacy: email(v("blachy_kapitula_przewodniczacy")),
+    przypomnienieDni: posInt(v("blachy_przypomnienie_dni"), 7),
+    przypomnienieGlosowaniaDni: posInt(v("blachy_glosowanie_przypomnienie_dni"), 3),
+    ponowneDni: posInt(v("blachy_glosowanie_ponowne_dni"), 7),
+    kapitula: kap.list,
+    kapitulaOk: kap.ok,
   };
 }
 
-export type Faza = "wylaczona" | "przed" | "nominacje" | "weryfikacja" | "glosowanie" | "zatwierdzenie" | "po";
+/** lektura = po zamknięciu nominacji, przed otwarciem głosowania (Kapituła czyta rekomendacje). */
+export type Faza = "wylaczona" | "przed" | "nominacje" | "lektura" | "glosowanie" | "zatwierdzenie" | "po";
 
 export function faza(cfg: BlachyConfig, todayIso: string): Faza {
   if (!cfg.wlaczona) return "wylaczona";
   if (todayIso < cfg.nominacjeOd) return "przed";
   if (todayIso <= cfg.nominacjeDo) return "nominacje";
-  if (todayIso <= cfg.weryfikacjaDo) return "weryfikacja";
+  if (todayIso < cfg.glosowanieOd) return "lektura";
   if (todayIso <= cfg.glosowanieDo) return "glosowanie";
   if (todayIso <= cfg.zatwierdzenieDo) return "zatwierdzenie";
   return "po";
@@ -114,14 +137,17 @@ export function dzienPrzypomnienia(cfg: BlachyConfig): string {
   return minusDays(cfg.nominacjeDo, cfg.przypomnienieDni);
 }
 
-/** Wszystkie e-maile składu (członkowie, zastępcy, przewodniczący) — bez duplikatów. */
+/** Dzień przypomnienia o głosowaniu: N dni przed końcem (efektywnego) okna. */
+export function dzienPrzypomnieniaGlosowania(cfg: BlachyConfig, glosowanieDo: string): string {
+  return minusDays(glosowanieDo, cfg.przypomnienieGlosowaniaDni);
+}
+
 export function kapitulaEmails(cfg: BlachyConfig): string[] {
-  const all = [...cfg.kapitula.flatMap((s) => [s.czlonek, s.zastepca]), cfg.przewodniczacy].filter(Boolean);
-  return [...new Set(all)];
+  return [...new Set(cfg.kapitula)];
 }
 
 export function isKapitula(cfg: BlachyConfig, mail: string): boolean {
-  return Boolean(mail) && kapitulaEmails(cfg).includes(email(mail));
+  return Boolean(mail) && cfg.kapitula.includes(email(mail));
 }
 
 /** Kto edytuje Rejestr Blach: Kapituła zawsze; Zarząd/KR tylko przy blachy_edycja_zarzad ≠ FALSE (uzupełnianie danych). */
@@ -130,21 +156,12 @@ export function canEditRegistry(cfg: BlachyConfig, mail: string, isAdminRole: bo
 }
 
 /**
- * Kto głosuje na danym miejscu (§5 pkt 2): członek, a gdy zgłosił konflikt interesów — zastępca;
- * gdy i on nie może — miejsce puste (null).
+ * Klucz kandydata — automatyczne łączenie zgłoszeń: konto w aplikacji albo imię+nazwisko
+ * bez wielkości liter i polskich znaków (osoby spoza listy kont; imię i nazwisko wymagane).
  */
-export function seatVoters(cfg: BlachyConfig, wylaczeni: string[]): Array<{seat: number; email: string | null}> {
-  const excluded = new Set(wylaczeni.map(email));
-  const ok = (e: string) => Boolean(e) && !excluded.has(e);
-  return cfg.kapitula.map((s) => ({seat: s.seat, email: ok(s.czlonek) ? s.czlonek : ok(s.zastepca) ? s.zastepca : null}));
-}
-
-/** Klucz kandydata: konto w aplikacji albo znormalizowane imię+nazwisko (osoby spoza listy). */
-export function candidateKey(k: {uid?: string; imie?: string; nazwisko?: string; ksywa?: string}): string {
+export function candidateKey(k: {uid?: string; imie?: string; nazwisko?: string}): string {
   if (str(k.uid)) return `u_${str(k.uid)}`;
-  const pk = personKey(str(k.imie), str(k.nazwisko));
-  const base = pk !== "|" ? pk : `ksywa|${str(k.ksywa).toLowerCase()}`;
-  return `n_${base.replace(/[^a-z0-9|]+/g, "-").replace(/\|/g, "_")}`;
+  return `n_${personKey(str(k.imie), str(k.nazwisko)).replace(/[^a-z0-9|]+/g, "-").replace(/\|/g, "_")}`;
 }
 
 export type Kandydat = {uid: string; imie: string; nazwisko: string; ksywa: string; klub: string; email: string};
@@ -164,7 +181,7 @@ export function validateNominacja(body: any):
     klub: str(k.klub).slice(0, 120),
     email: email(k.email).slice(0, 160),
   };
-  if (!kandydat.uid && !kandydat.ksywa && !(kandydat.imie && kandydat.nazwisko)) f.kandydat = "Wybierz osobę z listy albo podaj imię i nazwisko";
+  if (!kandydat.uid && !(kandydat.imie && kandydat.nazwisko)) f.kandydat = "Wybierz osobę z listy albo podaj imię i nazwisko";
   if (kandydat.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(kandydat.email)) f.email = "Niepoprawny e-mail kandydata";
   const obszary = (Array.isArray(body?.obszary) ? body.obszary : []).map(str).filter((o: string) => OBSZARY.includes(o));
   const zaslugi = str(body?.zaslugi).slice(0, 8000);
@@ -180,6 +197,49 @@ export function kandydatLabel(k: Partial<Kandydat>): string {
   const ks = str(k.ksywa);
   const base = full ? (ks ? `${full} „${ks}”` : full) : ks;
   return str(k.klub) ? `${base} (${str(k.klub)})` : base;
+}
+
+export type Rekomendacja = {obszary: string[]; zaslugi: string; uzasadnienie: string};
+
+const akapity = (t: string) => str(t).split(/\n\s*\n|\r?\n/).map((x) => x.trim()).filter(Boolean);
+const normAkapit = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+function shuffle<T>(a: T[], rnd: () => number): T[] {
+  const out = [...a];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/**
+ * Jedna rekomendacja na kandydata (regulamin v4 §3 pkt 4): obszary jako suma zbiorów (bez liczników),
+ * zasługi i uzasadnienie jako jeden tekst z akapitów wszystkich zgłoszeń — w losowej kolejności,
+ * bez autorów i separatorów, identyczne akapity raz. Kapituła nie pozna liczby zgłoszeń ani autorów.
+ */
+export function buildRekomendacja(
+  noms: Array<{obszary?: string[]; zaslugi?: string; uzasadnienie?: string}>, rnd: () => number = Math.random,
+): Rekomendacja {
+  const set = new Set(noms.flatMap((n) => n.obszary || []));
+  const merge = (pick: (n: any) => string) => {
+    const seen = new Set<string>();
+    const all: string[] = [];
+    for (const n of noms) {
+      for (const p of akapity(pick(n))) {
+        const k = normAkapit(p);
+        if (!k || seen.has(k)) continue;
+        seen.add(k);
+        all.push(p);
+      }
+    }
+    return shuffle(all, rnd).join("\n\n");
+  };
+  return {
+    obszary: OBSZARY.filter((o) => set.has(o)),
+    zaslugi: merge((n) => n.zaslugi),
+    uzasadnienie: merge((n) => n.uzasadnienie),
+  };
 }
 
 /** Następny numer Blachy: max(numer ostatniej z archiwum, największy numer w Rejestrze) + 1. */

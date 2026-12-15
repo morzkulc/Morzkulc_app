@@ -1,7 +1,7 @@
 // public/modules/blachy_procedura.js
-// Procedura nadawania Blach (regulamin v3.2) w module Klub → Blachy:
-// status i terminy, skład Kapituły, zgłaszanie kandydatów, panel Kapituły (weryfikacja,
-// tajne głosowanie, uzasadnienia) i panel Zarządu (zatwierdzenie, przyjęcie, ogłoszenie).
+// Procedura nadawania Blach (regulamin v4) w module Klub → Blachy — wszystko automatycznie:
+// status i terminy, skład Kapituły, zgłaszanie kandydatów, panel Kapituły (rekomendacje,
+// tajne głosowanie „do zagłosowania”, wyniki po zamknięciu, uzasadnienia) i panel Zarządu.
 // Dane: /api/blachy/* (funkcja blachyApi). Nic się nie pokazuje, gdy procedura wyłączona w SETUP.
 import { apiGetJson, apiPostJson } from "/core/api_client.js";
 import { mapUserFacingApiError } from "/core/user_error_messages.js";
@@ -15,22 +15,21 @@ const d = (iso) => {
 };
 
 const STATUS = {
-  do_weryfikacji: "w weryfikacji",
-  nieprawidlowa: "odrzucona (nieprawidłowa)",
-  otwarte: "głosowanie otwarte",
+  zgloszona: "czeka na głosowanie",
+  otwarte: "głosowanie trwa",
   zakonczone: "głosowanie zakończone",
-  odroczone: "odroczona (brak 5 bezstronnych osób)",
 };
 const PRZYJECIE = { oczekuje: "czeka na odpowiedź", przyjeta: "przyjęta", odmowa: "nie przyjęta", brak_maila: "brak e-maila — potwierdź ręcznie" };
 
 function fazaText(s) {
   const t = s.terminy;
+  if (s.ponowne) return `Ponowne głosowanie Kapituły po zwrocie przez Zarząd — do ${d(t.glosowanieDo)}.`;
   switch (s.faza) {
   case "przed": return `Zgłaszanie kandydatów: ${d(t.nominacjeOd)} – ${d(t.nominacjeDo)}.`;
   case "nominacje": return `Trwa zgłaszanie kandydatów — do ${d(t.nominacjeDo)}.`;
-  case "weryfikacja":
-  case "glosowanie": return `Nominacje zamknięte. Kapituła rozpatruje kandydatury (głosowanie do ${d(t.glosowanieDo)}).`;
-  case "zatwierdzenie": return `Kapituła kończy pracę. Zarząd zatwierdza wyniki do ${d(t.zatwierdzenieDo)}.`;
+  case "lektura": return `Nominacje zamknięte. Kapituła zapoznaje się z rekomendacjami; głosowanie ${d(t.glosowanieOd)} – ${d(t.glosowanieDo)}.`;
+  case "glosowanie": return `Trwa głosowanie Kapituły — do ${d(t.glosowanieDo)}.`;
+  case "zatwierdzenie": return `Głosowanie zakończone. Zarząd zatwierdza wyniki do ${d(t.zatwierdzenieDo)}.`;
   default: return s.ogloszono ? "Wyniki tegorocznej procedury zostały ogłoszone." : "Procedura w toku — wyniki po zatwierdzeniu przez Zarząd.";
   }
 }
@@ -42,11 +41,12 @@ function nominacjaForm(s, n) {
     escapeHtml(o.label)}${o.hasBlacha ? " — ma już Blachę" : ""}</option>`).join("");
   const val = (x) => escapeAttr(x || "");
   return `<form class="blachyForm" data-bp-form="${escapeAttr(n ? n.id : "new")}" novalidate>
-    <label class="blachyCheck"><input type="checkbox" name="spoza" ${spoza ? "checked" : ""}> Kandydat spoza listy (np. były członek bez konta, członek innego klubu)</label>
+    <p class="hint">Zgłoszenia na tę samą osobę łączymy w jedną rekomendację bez autorów — Kapituła nie wie, ile ich było ani kto je złożył. Liczy się treść.</p>
+    <label class="blachyCheck"><input type="checkbox" name="spoza" ${spoza ? "checked" : ""}> Kandydat bez konta w aplikacji (np. były członek, członek innego klubu)</label>
     <label class="blachyField" data-bp-lista ${spoza ? "hidden" : ""}><span>Kandydat</span><select name="uid"><option value="">— wybierz —</option>${opts}</select></label>
     <div class="blachyGrid" data-bp-spoza ${spoza ? "" : "hidden"}>
-      <label class="blachyField"><span>Imię</span><input name="imie" value="${val(spoza ? k.imie : "")}"></label>
-      <label class="blachyField"><span>Nazwisko</span><input name="nazwisko" value="${val(spoza ? k.nazwisko : "")}"></label>
+      <label class="blachyField"><span>Imię (wymagane)</span><input name="imie" value="${val(spoza ? k.imie : "")}"></label>
+      <label class="blachyField"><span>Nazwisko (wymagane)</span><input name="nazwisko" value="${val(spoza ? k.nazwisko : "")}"></label>
       <label class="blachyField"><span>Ksywa</span><input name="ksywa" value="${val(spoza ? k.ksywa : "")}"></label>
       <label class="blachyField"><span>Klub (jeśli inny)</span><input name="klub" value="${val(spoza ? k.klub : "")}"></label>
       <label class="blachyField"><span>E-mail kandydata (do potwierdzenia przyjęcia)</span><input name="email" type="email" value="${val(spoza ? k.email : "")}"></label>
@@ -61,15 +61,14 @@ function nominacjaForm(s, n) {
 }
 
 function renderStan(s, ui) {
-  const kap = s.kapitula.some((x) => x.czlonek) ? `<details class="blachyUzas"><summary>Skład Kapituły Blach</summary><ol class="klubList">${
-    s.kapitula.map((x) => `<li>${escapeHtml(x.czlonek || "—")}${x.zastepca ? ` <span class="hint">(zastępca: ${escapeHtml(x.zastepca)})</span>` : ""}</li>`).join("")
-  }</ol>${s.przewodniczacy ? `<p class="hint">Przewodniczący: ${escapeHtml(s.przewodniczacy)}</p>` : ""}</details>` : "";
+  const kap = s.kapitula.length ? `<details class="blachyUzas"><summary>Skład Kapituły Blach</summary><ul class="klubList">${
+    s.kapitula.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul></details>` : "";
   let nom = "";
   if (s.canNominate) {
     nom = ui.form ? nominacjaForm(s, ui.form === "new" ? null : s.moje.find((m) => m.id === ui.form))
       : `<div class="blachyActions"><button type="button" class="primary" data-bp="new">Zgłoś kandydata</button></div>`;
     if (s.moje.length) {
-      nom += `<p class="hint">Twoje zgłoszenia (widzisz je tylko Ty i Kapituła):</p><ul class="klubList">${s.moje.map((m) =>
+      nom += `<p class="hint">Twoje zgłoszenia (widzisz je tylko Ty; Kapituła dostaje jedną rekomendację bez autorów):</p><ul class="klubList">${s.moje.map((m) =>
         `<li>${escapeHtml(m.label)} <button type="button" class="ghost" data-bp="edit" data-id="${escapeAttr(m.id)}">Popraw</button> <button type="button" class="dangerBtn" data-bp="withdraw" data-id="${escapeAttr(m.id)}">Wycofaj</button></li>`).join("")}</ul>`;
     }
   }
@@ -85,60 +84,58 @@ function renderStan(s, ui) {
   </div>`;
 }
 
+function rekomendacjaHtml(r) {
+  if (!r) return `<p class="hint">Rekomendacja pojawi się po zamknięciu nominacji.</p>`;
+  const para = (t) => escapeHtml(t || "").replace(/\n/g, "<br>");
+  return `${r.obszary?.length ? `<div class="hint">Obszary: ${escapeHtml(r.obszary.join(", "))}</div>` : ""}
+    <p><strong>Zasługi:</strong><br>${para(r.zaslugi)}</p><p><strong>Uzasadnienie:</strong><br>${para(r.uzasadnienie)}</p>`;
+}
+
 function renderKapitula(k) {
-  const pr = k.isPrzewodniczacy;
-  const wer = k.kandydatury.filter((x) => x.status === "do_weryfikacji");
   const zwrot = k.zwrot ? `<p class="err">Zarząd zwrócił sprawę: ${escapeHtml(k.zwrot)}</p>` : "";
-  if (!k.kandydatury.length) return `${zwrot}<p class="hint">Brak kandydatur.</p>`;
-  return `${zwrot}<p class="hint">Blacha: co najmniej ${k.prog} głosy TAK z ${k.seats}. Głosowanie tajne — zapisywane są tylko sumy, wyniki widać po oddaniu wszystkich głosów.</p>${
-    k.kandydatury.map((c) => {
-      const noms = c.nominacje.map((n) => `<div class="blachyNom"><div class="hint">Zgłasza: ${escapeHtml(n.autor)}${n.obszary.length ? ` · ${escapeHtml(n.obszary.join(", "))}` : ""}</div>
-        <p><strong>Zasługi:</strong> ${escapeHtml(n.zaslugi)}</p><p><strong>Uzasadnienie:</strong> ${escapeHtml(n.uzasadnienie)}</p></div>`).join("");
-      const a = [];
-      const id = escapeAttr(c.id);
-      if (c.status === "do_weryfikacji" && !k.zatwierdzono) {
-        a.push(c.wylaczonyJa ? `<button type="button" class="ghost" data-bk="unconflict" data-id="${id}">Cofnij wyłączenie</button>`
-          : `<button type="button" class="ghost" data-bk="conflict" data-id="${id}">Wyłączam się (konflikt interesów)</button>`);
-        if (pr) {
-          a.push(`<button type="button" class="primary" data-bk="open" data-id="${id}">Otwórz głosowanie</button>`);
-          a.push(`<button type="button" class="dangerBtn" data-bk="invalidate" data-id="${id}">Odrzuć jako nieprawidłową</button>`);
-          const others = wer.filter((x) => x.id !== c.id);
-          if (others.length) {
-            a.push(`<select data-bk-into="${id}"><option value="">Połącz z…</option>${others.map((o) => `<option value="${escapeAttr(o.id)}">${escapeHtml(o.label)}</option>`).join("")}</select><button type="button" class="ghost" data-bk="merge" data-id="${id}">Połącz</button>`);
-          }
-        }
+  const cfgErr = k.kapitulaOk ? "" : `<p class="err">Skład Kapituły w SETUP jest niepoprawny (potrzeba dokładnie 5 e-maili) — głosowanie się nie otworzy.</p>`;
+  if (!k.kandydatury.length) return `${cfgErr}${zwrot}<p class="hint">Brak kandydatur.</p>`;
+  let head = `<p class="hint">Każdy z Kapituły głosuje TAK albo NIE na każdego kandydata. Brak głosu do ${d(k.glosowanieDo)} liczy się jako NIE. Blacha: co najmniej ${k.prog} głosy TAK z ${k.seats}. Głosowanie tajne — wyniki zobaczycie po zakończeniu, bez informacji, kto jak głosował.</p>`;
+  if (k.glosowanie) {
+    head += k.doZaglosowania
+      ? `<p><strong>Do zagłosowania: ${k.doZaglosowania} z ${k.otwarte}</strong></p>`
+      : `<p><strong>Wszystkie Twoje głosy są oddane.</strong> Wyniki pojawią się po zakończeniu głosowania.</p>`;
+  } else if (!k.wyniki) {
+    head += `<p class="hint">Głosowanie: ${d(k.glosowanieOd)} – ${d(k.glosowanieDo)}.</p>`;
+  }
+  // Najpierw kandydaci, na których jeszcze nie zagłosowałem.
+  const lista = [...k.kandydatury].sort((a, b) => Number(b.mogeGlosowac) - Number(a.mogeGlosowac));
+  return `${cfgErr}${zwrot}${head}${lista.map((c) => {
+    const id = escapeAttr(c.id);
+    const a = [];
+    if (c.mogeGlosowac) {
+      a.push(`<button type="button" class="primary" data-bk="vote" data-glos="tak" data-id="${id}">TAK</button><button type="button" class="ghost" data-bk="vote" data-glos="nie" data-id="${id}">NIE</button>`);
+    } else if (c.status === "otwarte" && c.oddalemJa) a.push(`<span class="hint">Twój głos jest oddany.</span>`);
+    let wynik = "";
+    if (c.wynik) {
+      wynik = `<p><strong>${c.decyzja === "wybrany" ? "Wybrany" : "Niewybrany"}</strong> — TAK ${c.wynik.tak}, NIE ${c.wynik.nie}${c.wynik.brak ? `, brak głosu (= NIE) ${c.wynik.brak}` : ""}</p>`;
+      if (c.decyzja === "wybrany") {
+        wynik += !k.zatwierdzono ? `<label class="blachyField"><span>Uzasadnienie Kapituły (do ogłoszenia i Rejestru) — może je poprawić każdy z Kapituły</span><textarea data-bk-uz="${id}" rows="4">${escapeHtml(c.uzasadnienieKapituly)}</textarea></label>
+          <div class="blachyActions"><button type="button" class="primary" data-bk="uzasadnienie" data-id="${id}">Zapisz uzasadnienie</button></div>`
+          : `<p><strong>Uzasadnienie:</strong> ${escapeHtml(c.uzasadnienieKapituly)}</p>`;
       }
-      if (c.status === "nieprawidlowa" && pr && !k.zatwierdzono) a.push(`<button type="button" class="ghost" data-bk="restore" data-id="${id}">Przywróć</button>`);
-      if (c.status === "otwarte") {
-        a.push(`<span class="hint">Oddane głosy: ${c.oddane}/${k.seats}</span>`);
-        if (c.glosujeJa && !c.oddalemJa) {
-          a.push(`<button type="button" class="primary" data-bk="vote" data-glos="tak" data-id="${id}">TAK</button><button type="button" class="ghost" data-bk="vote" data-glos="nie" data-id="${id}">NIE</button>`);
-        } else a.push(`<span class="hint">${c.oddalemJa ? "Twój głos jest oddany." : "Nie głosujesz w tej sprawie."}</span>`);
-      }
-      let wynik = "";
-      if (c.status === "zakonczone") {
-        wynik = `<p><strong>${c.decyzja === "wybrany" ? "Wybrany" : "Niewybrany"}</strong> — TAK ${c.wynik?.tak ?? "?"}, NIE ${c.wynik?.nie ?? "?"}</p>`;
-        if (c.decyzja === "wybrany") {
-          wynik += pr && !k.zatwierdzono ? `<label class="blachyField"><span>Uzasadnienie Kapituły (do ogłoszenia i Rejestru)</span><textarea data-bk-uz="${id}" rows="3">${escapeHtml(c.uzasadnienieKapituly)}</textarea></label>
-            <div class="blachyActions"><button type="button" class="primary" data-bk="uzasadnienie" data-id="${id}">Zapisz uzasadnienie</button></div>`
-            : (c.uzasadnienieKapituly ? `<p><strong>Uzasadnienie:</strong> ${escapeHtml(c.uzasadnienieKapituly)}</p>` : `<p class="hint">Brak uzasadnienia — dodaje przewodniczący.</p>`);
-        }
-      }
-      if (k.zwrot && pr && ["zakonczone", "odroczone"].includes(c.status)) a.push(`<button type="button" class="ghost" data-bk="reset" data-id="${id}">Rozpatrz ponownie</button>`);
-      return `<div class="blachyKand">
-        <div class="blachyOsoba">${escapeHtml(c.label)} <span class="hint">· ${escapeHtml(STATUS[c.status] || c.status)}${c.spozaKlubu ? " · spoza listy członków" : ""}</span></div>
-        <details class="blachyUzas"><summary>Zgłoszenia (${c.nominacje.length})</summary>${noms}</details>
-        ${wynik}${a.length ? `<div class="blachyActions">${a.join("")}</div>` : ""}
-      </div>`;
-    }).join("")}<p class="err" data-bp-err hidden></p>`;
+    }
+    return `<div class="blachyKand">
+      <div class="blachyOsoba">${escapeHtml(c.label)} <span class="hint">· ${escapeHtml(STATUS[c.status] || c.status)}${c.spozaKlubu ? " · bez konta w aplikacji" : ""}</span></div>
+      <details class="blachyUzas" ${c.mogeGlosowac ? "open" : ""}><summary>Rekomendacja</summary>${rekomendacjaHtml(c.rekomendacja)}</details>
+      ${wynik}${a.length ? `<div class="blachyActions">${a.join("")}</div>` : ""}
+    </div>`;
+  }).join("")}<p class="err" data-bp-err hidden></p>`;
 }
 
 function renderZarzad(z) {
-  const wybrani = z.wybrani.length ? `<ul class="klubList">${z.wybrani.map((w) => `<li>${escapeHtml(w.label)}
+  const zwrotOk = z.gotowe && !z.zatwierdzenie && z.wybrani.length;
+  const wybrani = z.wybrani.length ? `<ul class="klubList">${z.wybrani.map((w) => `<li>${zwrotOk
+    ? `<label class="blachyCheck"><input type="checkbox" data-bz-id value="${escapeAttr(w.id)}"> ${escapeHtml(w.label)}</label>` : escapeHtml(w.label)}
     <div class="hint">${w.uzasadnienie ? escapeHtml(w.uzasadnienie) : "brak uzasadnienia Kapituły"}</div>
     ${z.zatwierdzenie ? `<div class="hint">Przyjęcie: ${escapeHtml(PRZYJECIE[w.przyjecie] || "—")}</div>${
       ["oczekuje", "brak_maila"].includes(w.przyjecie) ? `<div class="blachyActions"><button type="button" class="ghost" data-bz="accept_manual" data-status="przyjeta" data-id="${escapeAttr(w.id)}">Przyjęta (potwierdzone osobiście)</button><button type="button" class="ghost" data-bz="accept_manual" data-status="odmowa" data-id="${escapeAttr(w.id)}">Nie przyjęta</button></div>` : ""}` : ""}
-  </li>`).join("")}</ul>` : `<p class="hint">Kapituła nie wybrała nikogo.</p>`;
+  </li>`).join("")}</ul>` : (z.gotowe ? `<p class="hint">Kapituła nie wybrała nikogo.</p>` : "");
   let akcje = "";
   if (z.ogloszono) akcje = `<p>Wyniki ogłoszone.</p>`;
   else if (z.zatwierdzenie) {
@@ -147,9 +144,9 @@ function renderZarzad(z) {
   } else if (z.gotowe) {
     akcje = `<label class="blachyField"><span>Uchwała Zarządu (numer / data)</span><input data-bz-uchwala></label>
       <div class="blachyActions"><button type="button" class="primary" data-bz="approve">Zatwierdź</button></div>
-      <label class="blachyField"><span>Zwrot do Kapituły — wskaż naruszenie regulaminu</span><textarea data-bz-powod rows="2"></textarea></label>
+      <label class="blachyField"><span>Zwrot do Kapituły — wskaż naruszenie regulaminu. Zaznaczeni wyżej (albo wszyscy, gdy nikogo nie zaznaczysz) przechodzą automatycznie ponowne głosowanie.</span><textarea data-bz-powod rows="2"></textarea></label>
       <div class="blachyActions"><button type="button" class="dangerBtn" data-bz="return">Zwróć Kapitule</button></div>`;
-  } else akcje = `<p class="hint">Kapituła nie zakończyła jeszcze głosowań.</p>`;
+  } else akcje = `<p class="hint">Kapituła nie zakończyła jeszcze głosowania.</p>`;
   return `<p>Wybrani przez Kapitułę: <strong>${z.wybrani.length}</strong></p>
     ${z.zwrot ? `<p class="err">Zwrócono Kapitule: ${escapeHtml(z.zwrot)}</p>` : ""}${wybrani}${akcje}<p class="err" data-bp-err hidden></p>`;
 }
@@ -255,12 +252,7 @@ export async function mountBlachyProcedura(el, ctx) {
         body.glos = b.getAttribute("data-glos");
         if (!window.confirm(`Oddać głos ${body.glos.toUpperCase()}? Głosu nie można zmienić.`)) return;
       }
-      if (bk === "merge") {
-        body.into = el.querySelector(`[data-bk-into="${CSS.escape(id)}"]`)?.value;
-        if (!body.into) return;
-      }
       if (bk === "uzasadnienie") body.text = el.querySelector(`[data-bk-uz="${CSS.escape(id)}"]`)?.value || "";
-      if ((bk === "invalidate" || bk === "open" || bk === "reset") && !window.confirm("Na pewno?")) return;
       if (await post("kapitula", body)) await loadPanel();
       return;
     }
@@ -268,7 +260,10 @@ export async function mountBlachyProcedura(el, ctx) {
     if (bz) {
       const body = { action: bz, id, status: b.getAttribute("data-status") };
       if (bz === "approve") body.uchwala = el.querySelector("[data-bz-uchwala]")?.value || "";
-      if (bz === "return") body.powod = el.querySelector("[data-bz-powod]")?.value || "";
+      if (bz === "return") {
+        body.powod = el.querySelector("[data-bz-powod]")?.value || "";
+        body.ids = [...el.querySelectorAll("[data-bz-id]:checked")].map((x) => x.value);
+      }
       if ((bz === "approve" || bz === "return" || bz === "announce") && !window.confirm("Na pewno?")) return;
       if (await post("zarzad", body)) await loadPanel();
     }

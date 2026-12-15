@@ -4,9 +4,10 @@
 import * as admin from "firebase-admin";
 import * as crypto from "crypto";
 import {getServiceConfig} from "../../service/service_config";
+import {minusDays} from "../shared/date_range_utils";
 import {
   BlachyConfig, KANDYDATURY_COLLECTION, NOMINACJE_COLLECTION, PROCEDURA_COLLECTION, PROG_WYBORU, SEATS,
-  candidateKey, kandydatLabel, parseBlachyConfig, seatVoters,
+  buildRekomendacja, candidateKey, faza, kandydatLabel, parseBlachyConfig,
 } from "./blachy_procedura";
 import {DossierItem} from "./blachy_mail";
 
@@ -39,8 +40,9 @@ export function userName(u: any): string {
 }
 
 /**
- * Zbiera zgłoszenia roku w kandydatury (jedna na osobę, §3 pkt 3). Idempotentne: dokłada tylko
- * zgłoszenia jeszcze nieprzypisane; istniejące kandydatury (po weryfikacji/głosowaniu) zostają.
+ * Zbiera zgłoszenia roku w kandydatury (jedna na osobę — klucz z konta albo imienia i nazwiska)
+ * i ZAMRAŻA jedną rekomendację na kandydata (bez autorów i liczby zgłoszeń, regulamin v4 §3 pkt 4).
+ * Wołane dopiero po zamknięciu nominacji. Idempotentne: dokłada tylko nieprzypisane zgłoszenia.
  */
 export async function compileKandydatury(db: FirebaseFirestore.Firestore, rok: number): Promise<number> {
   const noms = await db.collection(NOMINACJE_COLLECTION).where("rok", "==", rok).get();
@@ -54,17 +56,22 @@ export async function compileKandydatury(db: FirebaseFirestore.Firestore, rok: n
     const ex = await ref.get();
     if (ex.exists) {
       const ids: string[] = ((ex.data() as any)?.nominacjeIds || []);
-      await ref.update({nominacjeIds: [...ids, d.id], updatedAt: ts()});
+      await ref.update({nominacjeIds: [...ids, d.id], rekomendacja: null, updatedAt: ts()});
     } else {
       await ref.set({
         rok, key, kandydat: n.kandydat || {}, label: kandydatLabel(n.kandydat || {}),
-        nominacjeIds: [d.id], status: "do_weryfikacji", wylaczeni: [], glosujacy: {}, oddali: [],
+        nominacjeIds: [d.id], status: "zgloszona", glosujacy: {}, oddali: [], rekomendacja: null,
         decyzja: null, wynik: null, uzasadnienieKapituly: "", przyjecie: null,
         createdAt: ts(), updatedAt: ts(),
       });
     }
     await d.ref.update({kandydaturaId: id});
     added++;
+  }
+  for (const k of await listKandydatury(db, rok)) {
+    if (k.rekomendacja) continue;
+    const ns = await Promise.all((k.nominacjeIds || []).map((nid: string) => db.collection(NOMINACJE_COLLECTION).doc(nid).get()));
+    await k.ref.update({rekomendacja: buildRekomendacja(ns.filter((x) => x.exists).map((x) => x.data() as any)), updatedAt: ts()});
   }
   return added;
 }
@@ -75,48 +82,53 @@ export async function listKandydatury(db: FirebaseFirestore.Firestore, rok: numb
     .sort((a, b) => str(a.label).localeCompare(str(b.label), "pl"));
 }
 
-/** Treść do zestawienia dla Kapituły (bez kandydatur odrzuconych jako nieprawidłowe). */
+/** Treść zestawienia dla Kapituły: wyłącznie zamrożone rekomendacje (bez autorów i liczby zgłoszeń). */
 export async function buildDossier(db: FirebaseFirestore.Firestore, rok: number): Promise<DossierItem[]> {
-  const kands = (await listKandydatury(db, rok)).filter((k) => k.status !== "nieprawidlowa");
-  const out: DossierItem[] = [];
-  for (const k of kands) {
-    const noms = await Promise.all((k.nominacjeIds || []).map((id: string) => db.collection(NOMINACJE_COLLECTION).doc(id).get()));
-    out.push({
-      label: str(k.label),
-      spozaKlubu: !str(k.kandydat?.uid),
-      nominacje: noms.filter((s) => s.exists).map((s) => {
-        const n = s.data() as any;
-        return {autor: str(n.autorName) || str(n.autorEmail), obszary: n.obszary || [], zaslugi: str(n.zaslugi), uzasadnienie: str(n.uzasadnienie)};
-      }),
-    });
-  }
-  return out;
+  return (await listKandydatury(db, rok)).map((k) => ({
+    label: str(k.label),
+    spozaKlubu: !str(k.kandydat?.uid),
+    rekomendacja: k.rekomendacja || {obszary: [], zaslugi: "", uzasadnienie: ""},
+  }));
 }
 
-/** Otwarcie głosowania: zamraża uprawnionych na miejscach; brak 5 bezstronnych osób → „odroczone" (§5 pkt 3). */
-export async function openVoting(db: FirebaseFirestore.Firestore, cfg: BlachyConfig, kandId: string): Promise<"otwarte" | "odroczone"> {
-  const ref = db.collection(KANDYDATURY_COLLECTION).doc(kandId);
-  return db.runTransaction(async (tx) => {
-    const s = await tx.get(ref);
-    const k = s.data() as any;
-    if (!s.exists || k.status !== "do_weryfikacji") throw httpError(409, "Głosowanie można otworzyć tylko dla kandydatury w weryfikacji");
-    const seats = seatVoters(cfg, k.wylaczeni || []);
-    if (seats.some((x) => !x.email)) {
-      tx.update(ref, {status: "odroczone", updatedAt: ts()});
-      return "odroczone";
-    }
-    const glosujacy: Record<string, string> = {};
-    for (const x of seats) glosujacy[String(x.seat)] = x.email as string;
-    tx.update(ref, {status: "otwarte", glosujacy, oddali: [], updatedAt: ts()});
-    tx.set(ref.collection("tajne").doc("wynik"), {tak: 0, nie: 0});
-    return "otwarte";
-  });
+/** Efektywny koniec okna głosowania: ponowne głosowanie po zwrocie przez Zarząd albo termin z SETUP. */
+export function glosowanieDoEff(cfg: BlachyConfig, st: any): string {
+  return str(st?.ponowne?.do) || cfg.glosowanieDo;
+}
+
+/** Miejsca w głosowaniu: „1”…„5” → e-mail (kolejność z SETUP). W „oddali” zapisujemy tylko numer miejsca. */
+function glosujacyMap(cfg: BlachyConfig): Record<string, string> {
+  const m: Record<string, string> = {};
+  cfg.kapitula.forEach((e, i) => (m[String(i + 1)] = e));
+  return m;
+}
+
+function openFields(cfg: BlachyConfig) {
+  return {status: "otwarte", glosujacy: glosujacyMap(cfg), oddali: [], wynik: null, decyzja: null, updatedAt: ts()};
 }
 
 /**
- * Tajny głos (§5 pkt 3). W jednej transakcji: dopisanie NUMERU MIEJSCA do „oddali" (jawne — kworum)
- * i zwiększenie sumy TAK/NIE w osobnym dokumencie. Nie powstaje żaden zapis łączący osobę z głosem.
- * Po 5 głosach: decyzja (TAK ≥ 4 → wybrany) i sumy przepisane do kandydatury.
+ * Otwiera głosowanie nad WSZYSTKIMI kandydaturami — automatycznie, raz, w oknie z SETUP.
+ * Bez poprawnej Kapituły (5 e-maili) nic się nie otwiera.
+ */
+export async function otworzGlosowanie(db: FirebaseFirestore.Firestore, cfg: BlachyConfig, today: string): Promise<boolean> {
+  if (!cfg.kapitulaOk || faza(cfg, today) !== "glosowanie") return false;
+  const sRef = stateRef(db, cfg.rok);
+  const st = (await sRef.get()).data() as any || {};
+  if (st.glosowanieOtwarteAt) return false;
+  await compileKandydatury(db, cfg.rok);
+  for (const k of await listKandydatury(db, cfg.rok)) {
+    if (k.status !== "zgloszona") continue;
+    await k.ref.collection("tajne").doc("wynik").set({tak: 0, nie: 0});
+    await k.ref.update(openFields(cfg));
+  }
+  await sRef.set({glosowanieOtwarteAt: ts()}, {merge: true});
+  return true;
+}
+
+/**
+ * Tajny głos (§5). W jednej transakcji: dopisanie NUMERU MIEJSCA do „oddali" i zwiększenie sumy
+ * TAK/NIE w osobnym dokumencie. Nie powstaje żaden zapis łączący osobę z głosem. Głosu nie można zmienić.
  */
 export async function castVote(db: FirebaseFirestore.Firestore, kandId: string, voterEmail: string, glos: "tak" | "nie") {
   const ref = db.collection(KANDYDATURY_COLLECTION).doc(kandId);
@@ -131,23 +143,71 @@ export async function castVote(db: FirebaseFirestore.Firestore, kandId: string, 
     if (oddali.includes(seat)) throw httpError(409, "Głos już oddany");
     const tally = {tak: Number((t.data() as any)?.tak || 0), nie: Number((t.data() as any)?.nie || 0)};
     tally[glos] += 1;
-    const nextOddali = [...oddali, seat];
     tx.set(tallyRef, tally);
-    if (nextOddali.length >= SEATS) {
-      tx.update(ref, {oddali: nextOddali, status: "zakonczone", wynik: tally,
-        decyzja: tally.tak >= PROG_WYBORU ? "wybrany" : "niewybrany", updatedAt: ts()});
-    } else {
-      tx.update(ref, {oddali: nextOddali, updatedAt: ts()});
-    }
-    return {oddane: nextOddali.length};
+    tx.update(ref, {oddali: [...oddali, seat], updatedAt: ts()});
+    return {ok: true};
   });
 }
 
-/** Ponowne rozpatrzenie po zwrocie przez Zarząd (§5 pkt 5): czyści głosowanie i decyzję. */
-export async function resetKandydatura(db: FirebaseFirestore.Firestore, kandId: string) {
-  const ref = db.collection(KANDYDATURY_COLLECTION).doc(kandId);
-  await ref.collection("tajne").doc("wynik").delete();
-  await ref.update({status: "do_weryfikacji", glosujacy: {}, oddali: [], wynik: null, decyzja: null, przyjecie: null, updatedAt: ts()});
+/** E-maile osób z Kapituły, które nie oddały jeszcze wszystkich głosów (w otwartych kandydaturach). */
+export function brakujacyGlosujacy(kands: any[]): string[] {
+  const out = new Set<string>();
+  for (const k of kands) {
+    if (k.status !== "otwarte") continue;
+    for (const [seat, e] of Object.entries(k.glosujacy || {})) {
+      if (!(k.oddali || []).includes(seat)) out.add(str(e));
+    }
+  }
+  return [...out];
+}
+
+/**
+ * Zamknięcie głosowania (§5): gdy oddano komplet głosów na wszystkich kandydatów albo minął koniec
+ * okna. Brak głosu = NIE. Wyniki odsłaniają się naraz dla wszystkich kandydatów (znacznik wynikiAt).
+ * Uzasadnienie wybranych wstępnie = rekomendacja (Kapituła może je poprawić).
+ */
+export async function zamknijGlosowanie(db: FirebaseFirestore.Firestore, cfg: BlachyConfig, today: string): Promise<boolean> {
+  const sRef = stateRef(db, cfg.rok);
+  const st = (await sRef.get()).data() as any || {};
+  const otwarte = (await listKandydatury(db, cfg.rok)).filter((k) => k.status === "otwarte");
+  if (!otwarte.length) return false;
+  const miejsc = (k: any) => Object.keys(k.glosujacy || {}).length || SEATS;
+  const komplet = otwarte.every((k) => (k.oddali || []).length >= miejsc(k));
+  if (!komplet && today <= glosowanieDoEff(cfg, st)) return false;
+  for (const k of otwarte) {
+    const t = (await k.ref.collection("tajne").doc("wynik").get()).data() as any || {};
+    const tak = Number(t.tak || 0);
+    const nie = Number(t.nie || 0);
+    const brak = Math.max(0, miejsc(k) - (k.oddali || []).length);
+    const decyzja = tak >= PROG_WYBORU ? "wybrany" : "niewybrany";
+    await k.ref.update({
+      status: "zakonczone", wynik: {tak, nie, brak}, decyzja,
+      uzasadnienieKapituly: decyzja === "wybrany" ? (str(k.uzasadnienieKapituly) || str(k.rekomendacja?.uzasadnienie)) : "",
+      updatedAt: ts(),
+    });
+  }
+  await sRef.set({wynikiAt: ts()}, {merge: true});
+  return true;
+}
+
+/**
+ * Zwrot przez Zarząd (regulamin v4 §6 pkt 1): automatyczne ponowne głosowanie nad wskazanymi
+ * kandydatami (pusta lista = wszyscy) przez `ponowneDni` dni od dziś, na tych samych zasadach.
+ */
+export async function ponowneGlosowanie(db: FirebaseFirestore.Firestore, cfg: BlachyConfig, today: string, ids: string[]): Promise<number> {
+  if (!cfg.kapitulaOk) throw httpError(409, "Skład Kapituły w SETUP jest niepoprawny (potrzeba 5 e-maili)");
+  const kands = (await listKandydatury(db, cfg.rok)).filter((k) => k.status === "zakonczone");
+  const cel = ids.length ? kands.filter((k) => ids.includes(k.id)) : kands;
+  if (!cel.length) throw httpError(400, "Wskaż kandydatów do ponownego głosowania");
+  for (const k of cel) {
+    await k.ref.collection("tajne").doc("wynik").set({tak: 0, nie: 0});
+    await k.ref.update({...openFields(cfg), uzasadnienieKapituly: "", przyjecie: null});
+  }
+  await stateRef(db, cfg.rok).set({
+    ponowne: {od: today, do: minusDays(today, -(cfg.ponowneDni - 1))},
+    wynikiAt: admin.firestore.FieldValue.delete(),
+  }, {merge: true});
+  return cel.length;
 }
 
 /** §6 pkt 2: po terminie na zastrzeżenia usuwamy nominacje, kandydatury i sumy; zostają wyróżnieni (Rejestr + protokół). */

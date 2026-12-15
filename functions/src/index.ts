@@ -54,6 +54,7 @@ import {handleBasenSetInstructor} from "./api/basenSetInstructorHandler";
 import {handleBasenClaimWaitingStudent} from "./api/basenClaimWaitingStudentHandler";
 import {handleBasenAddSauna} from "./api/basenAddSaunaHandler";
 import {handleBasenSetPayment} from "./api/basenSetPaymentHandler";
+import {handleBasenManageSession} from "./api/basenManageSessionHandler";
 import {handleGetBasenAdminGodzinyUsers} from "./api/getBasenAdminGodzinyUsersHandler";
 import {handleGetBasenAdminGodzinyHistory} from "./api/getBasenAdminGodzinyHistoryHandler";
 import {handleGetBasenMyGodziny} from "./api/getBasenMyGodzinyHandler";
@@ -1478,6 +1479,7 @@ const BASEN_ROUTES: Record<string, (req: any, res: any) => Promise<void>> = {
   "/api/basen/sessions/cancel": (req, res) => handleBasenCancelSession(req, res, basenDeps),
   "/api/basen/sessions/add-sauna": (req, res) => handleBasenAddSauna(req, res, basenDeps),
   "/api/basen/sessions/payment": (req, res) => handleBasenSetPayment(req, res, basenDeps),
+  "/api/basen/sessions/manage": (req, res) => handleBasenManageSession(req, res, basenDeps),
   "/api/basen/kayak": (req, res) => handleBasenSetKayak(req, res, basenDeps),
   "/api/basen/instructor": (req, res) => handleBasenSetInstructor(req, res, basenDeps),
   "/api/basen/instructor/claim": (req, res) => handleBasenClaimWaitingStudent(req, res, basenDeps),

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><title>Vars_CZLONKOWIE — zmienne Blach v4 (14.12)</title>
+<style>body{font:15px system-ui,sans-serif;margin:24px;color:#111}table{border-collapse:collapse;margin-top:12px}td,th{border:1px solid #ccc;padding:6px 10px;text-align:left;vertical-align:top}th{background:#eee}button{padding:8px 14px;cursor:pointer}#ok{color:green;margin-left:8px}.note{max-width:900px}</style></head>
+<body>
+<h2>Vars_CZLONKOWIE — zmienne procedury Blach v4 (14.12)</h2>
+<p class="note">Wklej na końcu zakładki <b>Vars_CZLONKOWIE</b> (arkusz App_SETUP), kolumny <b>Zmienna_nazwa | Wartość_zmiennej | Grupa zmiennych | Opis</b>, potem sync.<br>
+Skład Kapituły: <b>dokładnie 5 e-maili</b> po przecinku (konta, którymi te osoby logują się do aplikacji). <b>blachy_procedura</b> zostaw FALSE do uchwały regulaminu v4.<br><b>Usuń z arkusza stare zmienne:</b> blachy_kapitula_1…5, blachy_kapitula_zastepca_1…5, blachy_kapitula_przewodniczacy, blachy_weryfikacja_do.</p>
+<button id="all">Kopiuj wiersze</button><span id="ok"></span>
+<textarea id="fb" style="display:none;width:100%;height:160px;margin-top:12px"></textarea>
+<table id="t"><thead><tr><th>Zmienna_nazwa</th><th>Wartość_zmiennej</th><th>Grupa zmiennych</th><th>Opis</th></tr></thead><tbody>
+<tr><td>blachy_procedura</td><td>FALSE</td><td>Blachy</td><td>Włącznik procedury nadawania Blach: TRUE = formularz zgłoszeń, maile, panel Kapituły i Zarządu działają według terminów poniżej. FALSE = widoczny tylko Rejestr Blach.</td></tr>
+<tr><td>blachy_edycja_zarzad</td><td>TRUE</td><td>Blachy</td><td>TRUE = Zarząd i KR mogą dodawać/poprawiać wpisy w Rejestrze Blach (okres uzupełniania danych). FALSE = edytuje wyłącznie Kapituła.</td></tr>
+<tr><td>blachy_kapitula</td><td></td><td>Blachy</td><td>Kapituła Blach: dokładnie 5 e-maili po przecinku. Bez zastępców i przewodniczącego. Inny skład = głosowanie się nie otworzy.</td></tr>
+<tr><td>blachy_nominacje_od</td><td>01.09</td><td>Blachy</td><td>Pierwszy dzień zgłaszania kandydatów (dzień.miesiąc, co roku). Tego dnia mail na listę o otwarciu nominacji.</td></tr>
+<tr><td>blachy_nominacje_do</td><td>30.09</td><td>Blachy</td><td>Ostatni dzień zgłoszeń. Następnego dnia: jeden mail z rekomendacjami do każdej osoby z Kapituły + mail na listę o zamknięciu.</td></tr>
+<tr><td>blachy_przypomnienie_dni</td><td>7</td><td>Blachy</td><td>Ile dni przed końcem nominacji wysłać przypomnienie na listę.</td></tr>
+<tr><td>blachy_glosowanie_od</td><td>01.10</td><td>Blachy</td><td>Pierwszy dzień głosowania Kapituły — głosowanie otwiera się samo nad wszystkimi kandydatami.</td></tr>
+<tr><td>blachy_glosowanie_do</td><td>31.10</td><td>Blachy</td><td>Ostatni dzień głosowania. Potem brak głosu = NIE i wyniki się odsłaniają (wcześniej, jeśli wszyscy zagłosują na wszystkich).</td></tr>
+<tr><td>blachy_glosowanie_przypomnienie_dni</td><td>3</td><td>Blachy</td><td>Ile dni przed końcem głosowania wysłać każdej osobie z Kapituły przypomnienie z listą osób, które nie oddały wszystkich głosów.</td></tr>
+<tr><td>blachy_glosowanie_ponowne_dni</td><td>7</td><td>Blachy</td><td>Ile dni trwa ponowne głosowanie po zwrocie sprawy przez Zarząd.</td></tr>
+<tr><td>blachy_zatwierdzenie_do</td><td>15.11</td><td>Blachy</td><td>Termin zatwierdzenia wyników przez Zarząd (informacyjnie w aplikacji i mailach).</td></tr>
+</tbody></table>
+<script>
+var NL = String.fromCharCode(10), TAB = String.fromCharCode(9);
+document.getElementById("all").onclick = function () {
+  var rows = Array.prototype.map.call(document.querySelectorAll("#t tbody tr"), function (tr) {
+    return Array.prototype.map.call(tr.cells, function (td) { return td.textContent; }).join(TAB);
+  }).join(NL);
+  var ok = document.getElementById("ok");
+  navigator.clipboard.writeText(rows).then(function () { ok.textContent = "Skopiowane"; }, function () {
+    var fb = document.getElementById("fb"); fb.style.display = "block"; fb.value = rows; fb.select();
+    ok.textContent = "Zaznacz i skopiuj z pola poniżej (Ctrl+C)";
+  });
+};
+</script>
+</body></html>

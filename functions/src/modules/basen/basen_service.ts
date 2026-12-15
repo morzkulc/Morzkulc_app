@@ -58,6 +58,8 @@ export interface BasenVars {
   basen_koszt_terminu: number;
   basen_max_strata_terminu: number;
   basen_budzet_sezonu: number;
+  basen_nadwyzka_procent: number; // % nadwyżki sezonu dokładany do limitu straty terminu
+  basen_min_wejsc: number; // bezpiecznik automatu: min. wejść H1+H2 (osoba na 2 godzinach = 2)
   basen_max_dni_naprzod: number;
   basen_koniec_sezonu: string; // RRRR-MM-DD — do kiedy ważne godziny basenowe z karnetu
   // Godzinki społeczne (regulamin § 3 i § 6): koszt karnetu (dofinansowanie) i instruktora.
@@ -92,6 +94,8 @@ export interface BasenSessionDecision {
   resultPln: number;
   seasonNetPln: number; // wynik sezonu bez tego terminu, w chwili decyzji
   light: "green" | "yellow" | "red";
+  manual?: boolean; // uruchomiony ręcznie przez opiekuna basenu (15.12.2026)
+  by?: string; // uid opiekuna przy decyzji ręcznej
 }
 
 export interface BasenSessionFinal {
@@ -209,6 +213,8 @@ export async function getBasenVars(db: FirebaseFirestore.Firestore): Promise<Bas
     basen_koszt_terminu: num(vars["basen_koszt_terminu"], 350),
     basen_max_strata_terminu: num(vars["basen_max_strata_terminu"], 105),
     basen_budzet_sezonu: num(vars["basen_budzet_sezonu"], 2000),
+    basen_nadwyzka_procent: num(vars["basen_nadwyzka_procent"], 10),
+    basen_min_wejsc: num(vars["basen_min_wejsc"], 8),
     basen_max_dni_naprzod: num(vars["basen_max_dni_naprzod"], 4),
     basen_koniec_sezonu: parseSeasonEnd(parseVarValue(vars["basen_koniec_sezonu"])),
     basen_karnet_5_godzinki: num(vars["basen_karnet_5_godzinki"], 3),

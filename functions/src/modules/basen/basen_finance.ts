@@ -116,6 +116,8 @@ export interface FinanceVars {
   koszt_terminu: number;
   max_strata_terminu: number;
   budzet_sezonu: number;
+  nadwyzka_procent: number; // % nadwyżki sezonu dokładany do limitu straty terminu (15.12.2026)
+  min_wejsc: number; // bezpiecznik: automat nie uruchamia terminu z mniejszą liczbą wejść H1+H2
 }
 
 export interface EnrollmentLike {
@@ -147,28 +149,89 @@ export function sessionMoney(enrollments: EnrollmentLike[], costPln: number): Se
 export type Light = "green" | "yellow" | "red";
 
 /**
- * 🟢 wynik ≥ 0; 🟡 strata ≤ limit terminu i wynik sezonu po niej ≥ −budżet; 🔴 reszta.
- * seasonNetPln = wynik netto sezonu BEZ ocenianego terminu.
+ * Limit straty jednego terminu: basen_max_strata_terminu + część nadwyżki sezonu
+ * (nadwyzka_procent % z wyniku netto > 0). Nadwyżka to pieniądze uczestników — oddajemy
+ * ją stopniowo, żeby sezon zmierzał do zera; budżet dopłat Klubu to ostateczność.
  */
-export function sessionLight(resultPln: number, seasonNetPln: number, v: FinanceVars): Light {
+export function sessionLossLimit(seasonNetPln: number, v: FinanceVars): number {
+  return round2(v.max_strata_terminu + Math.max(0, seasonNetPln) * (Number(v.nadwyzka_procent) || 0) / 100);
+}
+
+/**
+ * Światło decyzji o terminie (reguła 15.12.2026):
+ * 🔴 gdy wejść H1+H2 (zapisy; osoba na obu godzinach = 2) < min_wejsc — bezpiecznik, automat
+ *    nigdy nie uruchamia pustego/prawie pustego terminu (ręcznie może opiekun);
+ * 🟢 wynik ≥ 0;
+ * 🟡 strata ≤ limit terminu (sessionLossLimit) i wynik sezonu po niej ≥ −budżet;
+ * 🔴 reszta. seasonNetPln = wynik netto sezonu BEZ ocenianego terminu.
+ */
+export function sessionLight(resultPln: number, seasonNetPln: number, v: FinanceVars, zapisy: number): Light {
+  if (zapisy < (Number(v.min_wejsc) || 0)) return "red";
   if (resultPln >= 0) return "green";
-  if (-resultPln <= v.max_strata_terminu && seasonNetPln + resultPln >= -v.budzet_sezonu) return "yellow";
+  if (-resultPln <= sessionLossLimit(seasonNetPln, v) && seasonNetPln + resultPln >= -v.budzet_sezonu) return "yellow";
   return "red";
 }
 
 /**
  * Ile jeszcze osób musi się zapisać, żeby termin RUSZYŁ (światło ≠ czerwone) —
- * widok dla wszystkich (11.12.2026), bez kwot. Każda dodatkowa osoba ≈ cena jednej
- * godziny basenowej (karnet/godziny bez wpłaty wnoszą mniej — liczba jest szacunkiem,
- * jak „do zera ok. N godz.” w Finansach). null = nie da się policzyć (cena ≤ 0).
+ * widok dla wszystkich (11.12.2026), bez kwot. Każda dodatkowa osoba ≈ średnia
+ * rzeczywista wartość wejścia w sezonie (avgEntryValuePln, od 15.12.2026; wcześniej
+ * cena jednorazowa, co zaniżało liczbę przy karnetach). null = nie da się policzyć (≤ 0).
  */
-export function peopleToStart(resultPln: number, seasonNetPln: number, v: FinanceVars, entryPricePln: number, cap = 200): number | null {
-  if (sessionLight(resultPln, seasonNetPln, v) !== "red") return 0;
+export function peopleToStart(
+  resultPln: number, seasonNetPln: number, v: FinanceVars, entryPricePln: number, zapisy: number, cap = 200
+): number | null {
+  if (sessionLight(resultPln, seasonNetPln, v, zapisy) !== "red") return 0;
   if (!(entryPricePln > 0)) return null;
   for (let n = 1; n <= cap; n++) {
-    if (sessionLight(resultPln + n * entryPricePln, seasonNetPln, v) !== "red") return n;
+    if (sessionLight(resultPln + n * entryPricePln, seasonNetPln, v, zapisy + n) !== "red") return n;
   }
   return null;
+}
+
+/**
+ * Średnia wartość płatnego wejścia w sezonie (zł): suma wartości / liczba wejść terminów
+ * nieodwołanych i niekursowych (odbyte, potwierdzone, planowane). Wejścia za 0 zł
+ * (nagrody instruktora, godziny bez wpłaty) też się liczą — obniżają średnią tak jak
+ * realny przychód. Brak wejść albo średnia ≤ 0 → fallback (cena jednorazowa).
+ */
+export function avgEntryValuePln(rows: {entries: number; valuePln: number}[], fallback: number): number {
+  const entries = rows.reduce((s, r) => s + (Number(r.entries) || 0), 0);
+  const value = rows.reduce((s, r) => s + (Number(r.valuePln) || 0), 0);
+  if (!(entries > 0) || !(value > 0)) return fallback;
+  return round2(value / entries);
+}
+
+// ─── Podział wpływów terminu (panel opiekuna, 15.12.2026) ────────────────────
+
+export type EntrySource = "pelne" | "karnet5" | "karnet10" | "darmowe" | "inne";
+
+export interface EntryPrices { jednorazowe: number; karnet5: number; karnet10: number }
+
+export type SessionBreakdown = Record<EntrySource, {count: number; pln: number}>;
+
+/** Źródło wejścia po jego wartości (FIFO z ceny partii): 0 zł = darmowe. */
+export function entrySource(valuePln: number, p: EntryPrices): EntrySource {
+  const v = Number(valuePln) || 0;
+  const near = (x: number) => Math.abs(v - x) < 0.01;
+  if (v <= 0) return "darmowe";
+  if (near(p.jednorazowe)) return "pelne";
+  if (near(p.karnet5)) return "karnet5";
+  if (near(p.karnet10)) return "karnet10";
+  return "inne";
+}
+
+export function sessionBreakdown(enrollments: EnrollmentLike[], p: EntryPrices): SessionBreakdown {
+  const out: SessionBreakdown = {
+    pelne: {count: 0, pln: 0}, karnet5: {count: 0, pln: 0}, karnet10: {count: 0, pln: 0},
+    darmowe: {count: 0, pln: 0}, inne: {count: 0, pln: 0},
+  };
+  for (const e of enrollments.filter(enrollmentIsPaid)) {
+    const k = entrySource(Number(e.valuePln) || 0, p);
+    out[k].count++;
+    out[k].pln = round2(out[k].pln + (Number(e.valuePln) || 0));
+  }
+  return out;
 }
 
 export function round2(n: number): number {

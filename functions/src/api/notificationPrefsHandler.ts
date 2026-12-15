@@ -19,7 +19,7 @@ export type NotificationPrefsDeps = {
   requireIdToken: (req: Request) => Promise<TokenCheck>;
 };
 
-const PREF_KEYS = ["eventsNew", "eventsUpcoming", "eventsUpcomingInteresting", "duesReminder"] as const;
+const PREF_KEYS = ["eventsNew", "eventsUpcoming", "eventsUpcomingInteresting", "duesReminder", "basenStatus"] as const;
 type PrefKey = typeof PREF_KEYS[number];
 
 export async function handleNotificationPrefs(req: Request, res: Response, deps: NotificationPrefsDeps) {
@@ -49,6 +49,7 @@ export async function handleNotificationPrefs(req: Request, res: Response, deps:
           eventsUpcoming: false,
           eventsUpcomingInteresting: false,
           duesReminder: false,
+          basenStatus: false,
         };
         for (const key of PREF_KEYS) {
           prefs[key] = stored[key] === true;

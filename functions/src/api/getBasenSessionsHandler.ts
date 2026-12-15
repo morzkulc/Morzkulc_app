@@ -228,6 +228,8 @@ async function buildFinance(db: FirebaseFirestore.Firestore) {
     rules: {
       kosztTerminu: vars.basen_koszt_terminu,
       maxStrataTerminu: vars.basen_max_strata_terminu,
+      nadwyzkaProcent: vars.basen_nadwyzka_procent,
+      minWejsc: vars.basen_min_wejsc,
       budzetSezonu: vars.basen_budzet_sezonu,
       cenaWejscia: vars.basen_cena_za_godzine,
       oknoH: vars.basen_okno_anulowania_h,

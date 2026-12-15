@@ -1,6 +1,9 @@
 import * as admin from "firebase-admin";
-import {BasenEnrollment, BasenSession, BasenSessionFinal, BasenVars, isSessionCancelled, sessionDecisionMs, todayIso} from "./basen_service";
-import {Light, peopleToStart, round2, seasonOf, sessionLight, sessionMoney} from "./basen_finance";
+import {
+  BasenEnrollment, BasenSession, BasenSessionDecision, BasenSessionFinal, BasenVars, ClientError,
+  isSessionCancelled, listSeasonSessions, sessionDecisionMs, todayIso,
+} from "./basen_service";
+import {FinanceVars, Light, SessionBreakdown, sessionLossLimit, avgEntryValuePln, sessionBreakdown, peopleToStart, round2, seasonOf, sessionLight, sessionMoney} from "./basen_finance";
 
 /**
  * Sezon basenowy w jednym miejscu: status i wynik każdego terminu, wynik netto
@@ -33,6 +36,7 @@ export interface SeasonSessionRow {
 export interface SeasonSummary {
   key: string;
   netPln: number; // wynik netto: odbyte + potwierdzone terminy
+  avgEntryPln: number; // średnia wartość wejścia w sezonie (szacunek „brakuje N osób”)
   budgetPln: number;
   budgetLeftPln: number; // zapas straty: budżet + wynik netto
   held: number;
@@ -40,6 +44,16 @@ export interface SeasonSummary {
   planned: number;
   cancelledLow: number;
   cancelledAdmin: number;
+}
+
+export function financeVars(vars: BasenVars): FinanceVars {
+  return {
+    koszt_terminu: vars.basen_koszt_terminu,
+    max_strata_terminu: vars.basen_max_strata_terminu,
+    budzet_sezonu: vars.basen_budzet_sezonu,
+    nadwyzka_procent: vars.basen_nadwyzka_procent,
+    min_wejsc: vars.basen_min_wejsc,
+  };
 }
 
 /** Termin, którego wynik trzeba liczyć z zapisów: nieodwołany i jeszcze bez `final`. */
@@ -118,11 +132,12 @@ export function computeSeason(
 
   const counted = rows.filter((r) => !r.kurs && (r.outcome === "held" || r.outcome === "confirmed"));
   const netPln = round2(counted.reduce((sum, r) => sum + r.resultPln, 0));
-  const fv = {koszt_terminu: vars.basen_koszt_terminu, max_strata_terminu: vars.basen_max_strata_terminu, budzet_sezonu: vars.basen_budzet_sezonu};
+  const fv = financeVars(vars);
+  const avgEntryPln = avgEntryValuePln(rows.filter((r) => !r.kurs && r.outcome !== "cancelled"), vars.basen_cena_za_godzine);
   for (const r of rows) {
     if (r.outcome !== "planned") continue;
-    r.light = r.kurs ? "green" : sessionLight(r.resultPln, netPln, fv);
-    r.peopleToStart = r.kurs ? 0 : peopleToStart(r.resultPln, netPln, fv, vars.basen_cena_za_godzine);
+    r.light = r.kurs ? "green" : sessionLight(r.resultPln, netPln, fv, r.zapisy);
+    r.peopleToStart = r.kurs ? 0 : peopleToStart(r.resultPln, netPln, fv, avgEntryPln, r.zapisy);
   }
 
   const key = seasonOf(today).key;
@@ -131,6 +146,7 @@ export function computeSeason(
     summary: {
       key,
       netPln,
+      avgEntryPln,
       budgetPln: vars.basen_budzet_sezonu,
       // Ile straty sezon jeszcze zniesie (reguła: wynik sezonu ≥ −budżet); nadwyżka go powiększa.
       budgetLeftPln: round2(vars.basen_budzet_sezonu + netPln),
@@ -168,4 +184,129 @@ export async function finalizePastSessions(db: FirebaseFirestore.Firestore, vars
     done++;
   }
   return done;
+}
+
+// ─── Panel opiekuna basenu: szczegóły terminu + ręczne uruchomienie (15.12.2026) ───
+
+export interface SessionManageView {
+  id: string;
+  date: string;
+  outcome: SessionOutcome;
+  cancelReason: "frekwencja" | "admin" | null;
+  decision: {status: string; manual: boolean; light: string | null} | null;
+  zapisy: number;
+  breakdown: SessionBreakdown;
+  entries: number;
+  valuePln: number;
+  costPln: number;
+  resultPln: number;
+  doplataPln: number; // ile dokłada Klub (0 przy wyniku ≥ 0)
+  light: Light | null; // prognoza automatu (tylko planned)
+  season: {netPln: number; budgetPln: number; budgetLeftPln: number};
+  prices: {jednorazowe: number; karnet5: number; karnet10: number};
+  rules: {minWejsc: number; lossLimitPln: number}; // bezpiecznik i limit straty przy obecnym wyniku sezonu
+  canConfirm: boolean;
+  canCancel: boolean;
+}
+
+function entryPrices(vars: BasenVars) {
+  return {
+    jednorazowe: vars.basen_cena_za_godzine,
+    karnet5: round2(vars.basen_cena_karnet_5 / 5),
+    karnet10: round2(vars.basen_cena_karnet_10 / 10),
+  };
+}
+
+/**
+ * Szczegóły terminu dla opiekuna: z czego składa się przychód (pełne / karnet 5 / karnet 10 /
+ * darmowe), dopłata i budżet sezonu. Odwołany termin: zapisy są już anulowane (zwrot),
+ * więc podział pokazuje stan z chwili decyzji tylko w sumie (decision.valuePln).
+ */
+export async function buildSessionManageView(
+  db: FirebaseFirestore.Firestore, vars: BasenVars, sessionId: string, today: string = todayIso()
+): Promise<SessionManageView> {
+  const sessions = await listSeasonSessions(db);
+  const s = sessions.find((x) => x.id === sessionId);
+  if (!s) throw new ClientError("Termin nie istnieje.");
+  const enrollments = await loadSeasonEnrollments(db, sessions);
+  const {rows, summary} = computeSeason(sessions, enrollments, vars, today);
+  const row = rows.find((r) => r.id === sessionId);
+  if (!row) throw new ClientError("Termin nie istnieje.");
+
+  const prices = entryPrices(vars);
+  let list = enrollments.filter((e) => e.sessionId === sessionId);
+  if (!list.length && s.final) {
+    // Odbyty i sfinalizowany — zapisy nie są w zakresie loadSeasonEnrollments.
+    const snap = await db.collection("basen_enrollments").where("sessionId", "==", sessionId).get();
+    list = snap.docs.map((d) => ({id: d.id, ...d.data()} as BasenEnrollment));
+  }
+  const cancelled = row.outcome === "cancelled";
+  const money = cancelled && s.decision ?
+    {entries: s.decision.entries, valuePln: s.decision.valuePln, costPln: s.decision.costPln, resultPln: s.decision.resultPln} :
+    {entries: row.entries, valuePln: row.valuePln, costPln: row.costPln, resultPln: row.resultPln};
+  const breakdown = sessionBreakdown(cancelled ? [] : list, prices);
+
+  return {
+    id: s.id,
+    date: s.date,
+    outcome: row.outcome,
+    cancelReason: row.cancelReason,
+    decision: s.decision ? {status: s.decision.status, manual: s.decision.manual === true, light: s.decision.light || null} : null,
+    zapisy: row.zapisy,
+    breakdown,
+    ...money,
+    doplataPln: round2(Math.max(0, -money.resultPln)),
+    light: row.light,
+    season: {netPln: summary.netPln, budgetPln: summary.budgetPln, budgetLeftPln: summary.budgetLeftPln},
+    prices,
+    rules: {minWejsc: vars.basen_min_wejsc, lossLimitPln: sessionLossLimit(summary.netPln, financeVars(vars))},
+    canConfirm: !cancelled && s.date >= today && !s.decision,
+    canCancel: !cancelled && s.date >= today,
+  };
+}
+
+/**
+ * Ręczne uruchomienie terminu przez opiekuna — niezależnie od wyniku i budżetu.
+ * Tylko przed decyzją (decyzja 15.12.2026: odwołanego terminu nie przywracamy —
+ * zapisy są anulowane, a godziny zwrócone). Automat (basen.decideSessions) pomija
+ * terminy z decyzją, więc ręczna decyzja jest ostateczna; odwołać nadal można.
+ */
+export async function confirmSessionManually(
+  db: FirebaseFirestore.Firestore, vars: BasenVars, sessionId: string, performedBy: string, today: string = todayIso()
+): Promise<BasenSessionDecision> {
+  const sessions = await listSeasonSessions(db);
+  const s = sessions.find((x) => x.id === sessionId);
+  if (!s) throw new ClientError("Termin nie istnieje.");
+  if (isSessionCancelled(s)) throw new ClientError("Termin jest odwołany — nie można go uruchomić.");
+  if (s.date < today) throw new ClientError("Termin już minął.");
+  if (s.decision) throw new ClientError("Termin ma już decyzję (potwierdzony).");
+
+  const enrollments = await loadSeasonEnrollments(db, sessions);
+  const {rows, summary} = computeSeason(sessions, enrollments, vars, today);
+  const row = rows.find((r) => r.id === sessionId);
+  if (!row) throw new ClientError("Termin nie istnieje.");
+
+  const decision: BasenSessionDecision = {
+    status: "confirmed",
+    at: admin.firestore.FieldValue.serverTimestamp(),
+    zapisy: row.zapisy,
+    entries: row.entries,
+    valuePln: row.valuePln,
+    costPln: row.costPln,
+    resultPln: row.resultPln,
+    seasonNetPln: summary.netPln,
+    light: row.light || "green",
+    manual: true,
+    by: performedBy,
+  };
+  const ref = db.collection("basen_sessions").doc(sessionId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const cur = snap.data() as BasenSession | undefined;
+    if (!cur) throw new ClientError("Termin nie istnieje.");
+    if (cur.decision) throw new ClientError("Termin ma już decyzję (potwierdzony).");
+    if (isSessionCancelled(cur)) throw new ClientError("Termin jest odwołany — nie można go uruchomić.");
+    tx.update(ref, {decision, updatedAt: admin.firestore.FieldValue.serverTimestamp()});
+  });
+  return decision;
 }

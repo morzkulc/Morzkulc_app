@@ -56,7 +56,7 @@ export function renderRegulaminHtml() {
       <h3>§ 5. Czy termin się odbędzie</h3>
       <ol>
         <li>O terminie decyduje się 30 h przed jego rozpoczęciem (w praktyce o 15:00 dnia poprzedniego), na podstawie zapisów w aplikacji.</li>
-        <li>Decydują koszty: termin odbywa się, gdy wpływy z zapisów pokrywają koszt wynajmu basenu albo gdy niedobór jest niewielki i mieści się w sezonowym budżecie dopłat Klubu. W przeciwnym razie termin jest odwoływany. Kwoty ustala Zarząd.</li>
+        <li>Decydują koszty: termin odbywa się, gdy ma minimalną liczbę wejść i wpływy z zapisów pokrywają koszt wynajmu basenu albo niedobór jest niewielki (limit na jeden termin, powiększany o część nadwyżki sezonu) i mieści się w sezonowym budżecie dopłat Klubu. W przeciwnym razie termin jest odwoływany. Kwoty ustala Zarząd. Opiekun basenu może uruchomić termin mimo niedoboru albo odwołać go z innej przyczyny (np. remont basenu).</li>
         <li>Odwołanie terminu przez Klub zwraca godziny wszystkim zapisanym (także tym, którzy zrezygnowali po terminie) i jest ogłaszane mailem.</li>
         <li>Termin z pulą miejsc dla kursantów odbywa się zawsze.</li>
       </ol>

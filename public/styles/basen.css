@@ -719,6 +719,50 @@ button.basenClaimTagBtn:disabled {
   gap: 2px;
 }
 
+/* ─── Panel opiekuna: pieniądze terminu (15.12.2026) ─── */
+
+.basenManage {
+  border: 1px solid var(--border, rgba(255,255,255,.12));
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.basenManageTitle {
+  font-weight: 600;
+}
+
+.basenManageTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.basenManageTable th,
+.basenManageTable td {
+  text-align: left;
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--border, rgba(255,255,255,.08));
+}
+
+.basenManageTable td:nth-child(2),
+.basenManageTable td:nth-child(3),
+.basenManageTable th:nth-child(2),
+.basenManageTable th:nth-child(3) {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.basenManageSums {
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 /* ─── Płatności (saldo godzin basenowych) ─── */
 
 .basenGodzinyList {

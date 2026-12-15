@@ -19,6 +19,7 @@ const CREATE_SESSION_URL = "/api/basen/sessions/create";
 const CANCEL_SESSION_URL = "/api/basen/sessions/cancel";
 const ADD_SAUNA_URL = "/api/basen/sessions/add-sauna";
 const SESSION_PAYMENT_URL = "/api/basen/sessions/payment";
+const SESSION_MANAGE_URL = "/api/basen/sessions/manage";
 const SET_KAYAK_URL = "/api/basen/kayak";
 const SET_INSTRUCTOR_URL = "/api/basen/instructor";
 const CLAIM_URL = "/api/basen/instructor/claim";
@@ -1082,6 +1083,7 @@ function renderDayDetailModalHtml() {
             <input type="text" id="ddCancelReason" maxlength="500" placeholder="np. awaria niecki" />
           </div>
           <div data-day-detail-body></div>
+          <div data-day-detail-manage></div>
           <div data-add-sauna-wrap></div>
         </div>
         <div class="basenModalActions">
@@ -1315,6 +1317,11 @@ function openDayDetailModal(innerEl, ctx, session, onChanged) {
     addSaunaWrap.innerHTML = "";
   }
 
+  loadDayManage(modal, ctx, session, async () => {
+    closeDayDetailModal(innerEl);
+    await onChanged();
+  });
+
   const cancelDayBtn = modal.querySelector("#ddCancelDayBtn");
   cancelDayBtn.onclick = async () => {
     if (!confirm(`Anulować basen ${formatDate(session.date)}? Uczestnicy zostaną wypisani, godziny wrócą na saldo.`)) return;
@@ -1332,6 +1339,80 @@ function openDayDetailModal(innerEl, ctx, session, onChanged) {
   modal.classList.remove("hidden");
   modal.setAttribute("aria-hidden", "false");
   document.body.style.overflow = "hidden";
+}
+
+// ─── Panel opiekuna: pieniądze terminu + ręczne uruchomienie (15.12.2026) ─────
+
+function zl(n) {
+  const v = Math.round(Number(n || 0) * 100) / 100;
+  return `${v.toLocaleString("pl-PL", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} zł`;
+}
+
+function renderDayManageHtml(v) {
+  const b = v.breakdown || {};
+  const p = v.prices || {};
+  const row = (label, k) => `<tr><td>${esc(label)}</td><td>${esc(b[k]?.count || 0)}</td><td>${esc(zl(b[k]?.pln || 0))}</td></tr>`;
+  const cancelled = v.outcome === "cancelled";
+  const table = cancelled ? `
+      <div class="basenHint">Termin odwołany — zapisy anulowane, godziny zwrócone. W chwili decyzji: ${esc(v.entries)} wejść, ${esc(zl(v.valuePln))}.</div>` : `
+      <table class="basenManageTable">
+        <thead><tr><th>Wejścia</th><th>Liczba</th><th>Kwota</th></tr></thead>
+        <tbody>
+          ${row(`Pełne (${zl(p.jednorazowe)})`, "pelne")}
+          ${row(`Karnet 5 (${zl(p.karnet5)}, −20%)`, "karnet5")}
+          ${row(`Karnet 10 (${zl(p.karnet10)}, −30%)`, "karnet10")}
+          ${row("Darmowe (nagroda instruktora, bez wpłaty)", "darmowe")}
+          ${(b.inne?.count || 0) ? row("Inna cena", "inne") : ""}
+        </tbody>
+      </table>`;
+  const decisionLine = v.decision?.status === "confirmed"
+    ? `<div class="basenSessionStatus basenSessionStatus--ok">${v.decision.manual ? "Uruchomiony ręcznie przez opiekuna" : "Potwierdzony automatycznie"}</div>`
+    : (v.light && !cancelled ? `<div class="basenHint">Prognoza automatu: ${esc(LIGHT_LABELS[v.light] || v.light)}</div>` : "");
+  return `
+    <div class="basenManage">
+      <div class="basenManageTitle">Pieniądze terminu</div>
+      ${table}
+      <div class="basenManageSums">
+        <div>Wejścia H1+H2: <strong>${esc(v.zapisy)}</strong>${v.rules ? ` · automat wymaga min. ${esc(v.rules.minWejsc)} i straty ≤ ${esc(zl(v.rules.lossLimitPln))}` : ""}</div>
+        <div>Zebrane: <strong>${esc(zl(v.valuePln))}</strong> · koszt: ${esc(zl(v.costPln))}</div>
+        <div>Dopłata Klubu: <strong class="${v.doplataPln > 0 ? "bfNeg" : "bfPos"}">${esc(zl(v.doplataPln))}</strong></div>
+        <div>Budżet sezonu: ${esc(zl(v.season?.budgetPln))} · wynik sezonu: ${esc(formatPln(v.season?.netPln))} · zostało: ${esc(zl(v.season?.budgetLeftPln))}</div>
+      </div>
+      ${decisionLine}
+      ${v.canConfirm ? `<button type="button" class="primary" id="ddConfirmBtn">Uruchom basen ręcznie</button>
+      <div class="basenHint">Termin odbędzie się niezależnie od wyniku — automat go już nie odwoła. Mail do obsługi i do zapisanych z włączonym powiadomieniem.</div>` : ""}
+      <p class="hint" data-manage-err></p>
+    </div>`;
+}
+
+async function loadDayManage(modal, ctx, session, onChanged) {
+  const wrap = modal.querySelector("[data-day-detail-manage]");
+  if (!wrap) return;
+  wrap.innerHTML = spinnerHtml("Liczę pieniądze terminu…");
+  let view;
+  try {
+    const data = await apiGetJson({ url: `${SESSION_MANAGE_URL}?sessionId=${encodeURIComponent(session.id)}`, idToken: ctx.idToken });
+    view = data?.view;
+  } catch (e) {
+    wrap.innerHTML = `<div class="err">${esc(e?.message || "Nie udało się pobrać finansów terminu.")}</div>`;
+    return;
+  }
+  if (!view || view.id !== session.id) return;
+  wrap.innerHTML = renderDayManageHtml(view);
+  const btn = wrap.querySelector("#ddConfirmBtn");
+  if (!btn) return;
+  btn.onclick = async () => {
+    if (!confirm(`Uruchomić basen ${formatDate(session.date)}? Dopłata Klubu: ${zl(view.doplataPln)}.`)) return;
+    btn.disabled = true;
+    try {
+      await apiPostJson({ url: SESSION_MANAGE_URL, idToken: ctx.idToken, body: { sessionId: session.id, action: "confirm" } });
+      await onChanged();
+    } catch (e) {
+      btn.disabled = false;
+      const err = wrap.querySelector("[data-manage-err]");
+      if (err) err.textContent = e?.message || "Nie udało się uruchomić.";
+    }
+  };
 }
 
 function closeDayDetailModal(innerEl) {
@@ -2006,7 +2087,8 @@ async function renderFinanceTab(innerEl, ctx) {
   const usedPct = budget ? Math.min(100, Math.max(0, (-Math.min(0, s.netPln)) / budget * 100)) : 0;
 
   const upcomingRows = upcoming.map((r) => {
-    const missing = r.resultPln < 0 && rules.cenaWejscia ? Math.ceil(-r.resultPln / rules.cenaWejscia) : 0;
+    const entryPln = Number(s.avgEntryPln) || rules.cenaWejscia;
+    const missing = r.resultPln < 0 && entryPln ? Math.ceil(-r.resultPln / entryPln) : 0;
     const forecast = r.outcome === "confirmed" ? "✓ potwierdzony" : (LIGHT_LABELS[r.light] || "");
     return `
       <tr>
@@ -2070,7 +2152,7 @@ async function renderFinanceTab(innerEl, ctx) {
     ${renderSettlementHtml(rows, data.canMarkPayments === true)}
 
     <div class="basenHint" style="margin-top:14px;">
-      Termin rusza, gdy wynik ≥ 0 zł albo strata ≤ ${esc(rules.maxStrataTerminu)} zł i sezon ≥ −${esc(rules.budzetSezonu)} zł. Koszt terminu ${esc(rules.kosztTerminu)} zł, decyzja ${esc(rules.oknoH)} h przed.
+      Termin rusza przy min. ${esc(rules.minWejsc)} wejściach, gdy wynik ≥ 0 zł albo strata ≤ ${esc(rules.maxStrataTerminu)} zł + ${esc(rules.nadwyzkaProcent)}% nadwyżki sezonu i sezon ≥ −${esc(rules.budzetSezonu)} zł. Koszt terminu ${esc(rules.kosztTerminu)} zł, decyzja ${esc(rules.oknoH)} h przed.
       Godzina wyceniana po cenie zakupu; „do zera” po ${esc(rules.cenaWejscia)} zł. Kursy poza wynikiem.
     </div>
   `;

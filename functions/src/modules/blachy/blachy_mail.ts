@@ -1,9 +1,10 @@
 /**
  * Treść maili procedury Blach. Każda funkcja zwraca {subject, text, html} dla sendGenericEmailHtml.
- * Tajność (§3 pkt 4, §6 pkt 2): na listę dyskusyjną trafiają wyłącznie wyróżnieni — nigdy nazwiska ani liczba kandydatów.
+ * Tajność (regulamin v4 §3 pkt 4, §7): na listę dyskusyjną trafiają wyłącznie wyróżnieni — nigdy nazwiska ani liczba kandydatów;
+ * Kapituła dostaje jedną rekomendację na kandydata — bez autorów i liczby zgłoszeń.
  */
 import {esc} from "../kurs/kurs_zgloszenia_mail";
-import {BlachyConfig, OBSZARY, PROG_WYBORU, SEATS} from "./blachy_procedura";
+import {BlachyConfig, OBSZARY, PROG_WYBORU, Rekomendacja, SEATS} from "./blachy_procedura";
 
 export type Mail = {subject: string; text: string; html: string};
 
@@ -23,12 +24,12 @@ function build(subject: string, paras: string[], footer = "Zarząd SKK Morzkulc"
 
 export function mailOtwarcie(cfg: BlachyConfig, appUrl: string, regulaminUrl: string): Mail {
   return build(`Blachy Klubowe ${cfg.rok}: zgłaszanie kandydatów do ${dataPL(cfg.nominacjeDo)}`, [
-    `Rozpoczynamy coroczną procedurę nadawania Blach Klubowych. Do ${dataPL(cfg.nominacjeDo)} każdy aktualny członek Klubu może zgłosić kandydata.`,
-    "Kandydatem może być obecny lub były członek Morzkulca albo osoba spoza Klubu, która ma zasługi dla Morzkulca. Nie można zgłosić siebie. Osoba spoza Klubu zgłasza kandydata przez członka Klubu.",
-    `Zgłoszenie zawiera opis konkretnych zasług i uzasadnienie. Oceniamy: ${OBSZARY.join(", ").toLowerCase()}. Jedno zgłoszenie wystarcza, liczba zgłoszeń nie wpływa na ocenę. Lista kandydatów jest tajna: ogłaszamy wyłącznie wyróżnionych.`,
+    `Rozpoczynamy coroczną procedurę nadawania Blach Klubowych. Do ${dataPL(cfg.nominacjeDo)} każdy członek Klubu (także zawieszony) może zgłosić kandydata.`,
+    "Kandydatem może być obecny lub były członek Morzkulca albo osoba spoza Klubu, która ma zasługi dla Morzkulca. Nie można zgłosić siebie ani osoby, która ma już Blachę.",
+    `Zgłoszenie zawiera opis konkretnych zasług i uzasadnienie. Oceniamy: ${OBSZARY.join(", ").toLowerCase()}. Zgłoszenia na tę samą osobę łączymy w jedną rekomendację bez autorów: Kapituła nie wie, ile ich było ani kto je złożył. Liczy się treść. Lista kandydatów jest tajna: ogłaszamy wyłącznie wyróżnionych.`,
     `Formularz: aplikacja klubowa → Klub → Blachy (${appUrl}).`,
     ...(regulaminUrl ? [`Regulamin: ${regulaminUrl}`] : []),
-    `Harmonogram: nominacje do ${dataPL(cfg.nominacjeDo)}, weryfikacja do ${dataPL(cfg.weryfikacjaDo)}, głosowanie Kapituły do ${dataPL(cfg.glosowanieDo)}, zatwierdzenie przez Zarząd do ${dataPL(cfg.zatwierdzenieDo)}.`,
+    `Harmonogram: nominacje do ${dataPL(cfg.nominacjeDo)}, głosowanie Kapituły ${dataPL(cfg.glosowanieOd)} – ${dataPL(cfg.glosowanieDo)}, zatwierdzenie przez Zarząd do ${dataPL(cfg.zatwierdzenieDo)}.`,
   ]);
 }
 
@@ -41,50 +42,54 @@ export function mailPrzypomnienie(cfg: BlachyConfig, appUrl: string): Mail {
 
 export function mailZamkniecie(cfg: BlachyConfig): Mail {
   return build(`Blachy Klubowe ${cfg.rok}: nominacje zamknięte`, [
-    "Przyjmowanie zgłoszeń do Blach Klubowych zakończone. Zgłoszenia trafiły do Kapituły Blach.",
+    "Przyjmowanie zgłoszeń do Blach Klubowych zakończone. Rekomendacje trafiły do Kapituły Blach.",
     `Kapituła głosuje do ${dataPL(cfg.glosowanieDo)}, a Zarząd zatwierdza wyniki do ${dataPL(cfg.zatwierdzenieDo)}. Wyniki ogłosimy po zatwierdzeniu.`,
   ]);
 }
 
-export type DossierItem = {
-  label: string;
-  spozaKlubu: boolean;
-  nominacje: Array<{autor: string; obszary: string[]; zaslugi: string; uzasadnienie: string}>;
-};
+export type DossierItem = {label: string; spozaKlubu: boolean; rekomendacja: Rekomendacja};
 
-/** Jedno zestawienie dla Kapituły: kandydat = jedna sekcja ze wszystkimi zgłoszeniami (§3 pkt 3, §5 pkt 1 — bez rankingu). */
+/** Jedno zestawienie dla Kapituły: kandydat = jedna rekomendacja (bez autorów i liczby zgłoszeń, §3 pkt 4). */
 export function mailDossier(cfg: BlachyConfig, items: DossierItem[], appUrl: string): Mail {
-  const subject = `Blachy Klubowe ${cfg.rok}: zestawienie kandydatur dla Kapituły (${items.length})`;
+  const subject = `Blachy Klubowe ${cfg.rok}: rekomendacje kandydatów dla Kapituły`;
   const intro = [
-    `Nominacje zamknięte ${dataPL(cfg.nominacjeDo)}. Kandydatur: ${items.length}. Zgłoszenia tej samej osoby są połączone w jedną kandydaturę.`,
-    `Weryfikacja (łączenie, odrzucenie nieprawidłowych) do ${dataPL(cfg.weryfikacjaDo)}, głosowanie do ${dataPL(cfg.glosowanieDo)}. Blacha: co najmniej ${PROG_WYBORU} głosy TAK z ${SEATS}.`,
-    `Panel Kapituły: aplikacja → Klub → Blachy (${appUrl}). Treść jest tajna (§6 pkt 2).`,
+    `Nominacje zamknięte ${dataPL(cfg.nominacjeDo)}. Poniżej rekomendacje kandydatów: zgłoszenia na tę samą osobę są połączone w jeden tekst, bez autorów.`,
+    `Głosowanie w aplikacji: ${dataPL(cfg.glosowanieOd)} – ${dataPL(cfg.glosowanieDo)}. Każdy z Was głosuje TAK albo NIE na każdego kandydata. Brak głosu do końca okna liczy się jako NIE. Blacha: co najmniej ${PROG_WYBORU} głosy TAK z ${SEATS}. Wyniki zobaczycie po zakończeniu głosowania, bez informacji, kto jak głosował.`,
+    `Panel Kapituły: aplikacja → Klub → Blachy (${appUrl}). Treść jest tajna.`,
   ];
+  if (!items.length) intro.splice(0, 1, `Nominacje zamknięte ${dataPL(cfg.nominacjeDo)}. W tym roku nie zgłoszono kandydatów.`);
   const textItems = items.map((it, i) => [
-    `${i + 1}. ${it.label}${it.spozaKlubu ? " — osoba spoza listy członków" : ""} (zgłoszeń: ${it.nominacje.length})`,
-    ...it.nominacje.map((n) => [
-      `   Zgłasza: ${n.autor}${n.obszary.length ? ` · obszary: ${n.obszary.join(", ")}` : ""}`,
-      `   Zasługi: ${n.zaslugi}`,
-      `   Uzasadnienie: ${n.uzasadnienie}`,
-    ].join("\n")),
+    `${i + 1}. ${it.label}${it.spozaKlubu ? " — osoba spoza listy członków" : ""}`,
+    ...(it.rekomendacja.obszary.length ? [`   Obszary: ${it.rekomendacja.obszary.join(", ")}`] : []),
+    `   Zasługi:\n${it.rekomendacja.zaslugi}`,
+    `   Uzasadnienie:\n${it.rekomendacja.uzasadnienie}`,
   ].join("\n\n"));
   const text = [...intro, "", ...textItems, "", "Zarząd SKK Morzkulc (wiadomość automatyczna)"].join("\n\n");
+  const br = (t: string) => esc(t).replace(/\n/g, "<br>");
   const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#111">${
     intro.map((p) => `<p style="margin:0 0 10px">${esc(p)}</p>`).join("")}${
     items.map((it, i) => `<h3 style="margin:22px 0 6px;font-size:17px">${i + 1}. ${esc(it.label)}${
       it.spozaKlubu ? " <span style=\"color:#777;font-weight:normal\">— osoba spoza listy członków</span>" : ""}</h3>${
-      it.nominacje.map((n) => `<div style="border-left:3px solid #ccc;padding:4px 0 4px 12px;margin:8px 0">
-        <div style="color:#555;font-size:13px">Zgłasza: ${esc(n.autor)}${n.obszary.length ? ` · ${esc(n.obszary.join(", "))}` : ""}</div>
-        <div><b>Zasługi:</b> ${esc(n.zaslugi).replace(/\n/g, "<br>")}</div>
-        <div><b>Uzasadnienie:</b> ${esc(n.uzasadnienie).replace(/\n/g, "<br>")}</div></div>`).join("")}`).join("")
+      it.rekomendacja.obszary.length ? `<div style="color:#555;font-size:13px">Obszary: ${esc(it.rekomendacja.obszary.join(", "))}</div>` : ""}
+      <div><b>Zasługi:</b><br>${br(it.rekomendacja.zaslugi)}</div>
+      <div style="margin-top:8px"><b>Uzasadnienie:</b><br>${br(it.rekomendacja.uzasadnienie)}</div>`).join("")
   }<p style="margin:16px 0 0;color:#555">Zarząd SKK Morzkulc (wiadomość automatyczna)</p></div>`;
   return {subject, text, html};
+}
+
+/** Przypomnienie do każdej osoby z Kapituły: kto jeszcze nie oddał wszystkich głosów (bez kandydatów i wyników). */
+export function mailPrzypomnienieGlosowania(rok: number, glosowanieDo: string, brakujacy: string[], appUrl: string): Mail {
+  return build(`Blachy Klubowe ${rok}: głosowanie Kapituły kończy się ${dataPL(glosowanieDo)}`, [
+    `Głosowanie Kapituły Blach trwa do ${dataPL(glosowanieDo)}. Brak głosu do końca okna liczy się jako NIE.`,
+    `Nie oddali jeszcze wszystkich głosów: ${brakujacy.join(", ")}.`,
+    `Panel Kapituły: aplikacja → Klub → Blachy (${appUrl}).`,
+  ], "SKK Morzkulc (wiadomość automatyczna)");
 }
 
 export function mailNominacjaPotwierdzenie(rok: number, kandydat: string, nominacjeDo: string): Mail {
   return build(`Blachy Klubowe ${rok}: przyjęliśmy Twoje zgłoszenie`, [
     `Dziękujemy. Twoje zgłoszenie kandydatury: ${kandydat} zostało zapisane.`,
-    `Do ${dataPL(nominacjeDo)} możesz je poprawić albo wycofać w aplikacji (Klub → Blachy). Potem trafi do Kapituły Blach.`,
+    `Do ${dataPL(nominacjeDo)} możesz je poprawić albo wycofać w aplikacji (Klub → Blachy). Potem trafi do Kapituły Blach jako część jednej rekomendacji kandydata, bez Twojego nazwiska.`,
     "Zgłoszenie jest tajne. Po zakończeniu procedury dostaniesz informację o jego rozpatrzeniu.",
   ]);
 }
@@ -93,7 +98,7 @@ export function mailPrzyjecie(rok: number, kandydat: string, linkTak: string, li
   const subject = `Blacha Klubowa Morzkulca ${rok}`;
   const paras = [
     `${kandydat}, Kapituła Blach wybrała Cię do nadania Blachy Klubowej Morzkulca, a Zarząd zatwierdził tę decyzję.`,
-    "Zanim ogłosimy wyróżnienie, prosimy o potwierdzenie, że je przyjmujesz (regulamin §5 pkt 7).",
+    "Zanim ogłosimy wyróżnienie, prosimy o potwierdzenie, że je przyjmujesz (regulamin §6 pkt 2).",
     `Przyjmuję: ${linkTak}`,
     `Nie przyjmuję: ${linkNie}`,
     "Do czasu ogłoszenia prosimy o zachowanie tej informacji dla siebie.",
@@ -122,6 +127,6 @@ export function mailOgloszenie(rok: number, laureaci: Laureat[], appUrl: string)
 export function mailRozpatrzona(rok: number, kandydat: string): Mail {
   return build(`Blachy Klubowe ${rok}: Twoje zgłoszenie zostało rozpatrzone`, [
     `Kapituła Blach rozpatrzyła zgłoszoną przez Ciebie kandydaturę: ${kandydat}. Wyniki procedury zostały ogłoszone na liście klubowej.`,
-    "Zastrzeżenia dotyczące przestrzegania procedury możesz zgłosić Komisji Rewizyjnej w ciągu 14 dni (regulamin §6 pkt 3). KR ocenia wyłącznie zgodność procedury z regulaminem. Po tym terminie dane zgłoszenia zostaną usunięte.",
+    "Zastrzeżenia dotyczące przestrzegania procedury możesz zgłosić Komisji Rewizyjnej w ciągu 14 dni (regulamin §7 pkt 3). KR ocenia wyłącznie zgodność procedury z regulaminem. Po tym terminie dane zgłoszenia zostaną usunięte.",
   ]);
 }

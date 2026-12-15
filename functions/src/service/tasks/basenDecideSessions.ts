@@ -4,7 +4,7 @@ import {
   BasenSessionDecision, cancelSession, getBasenVars, isSessionCancelled, listSeasonSessions,
   sessionDecisionMs, todayIso,
 } from "../../modules/basen/basen_service";
-import {computeSeason, loadSeasonEnrollments} from "../../modules/basen/basen_season";
+import {computeSeason, financeVars, loadSeasonEnrollments} from "../../modules/basen/basen_season";
 import {sessionLight} from "../../modules/basen/basen_finance";
 import {syncSessionInstructorCharges} from "../../modules/basen/basen_instructor_charge";
 
@@ -13,8 +13,10 @@ import {syncSessionInstructorCharges} from "../../modules/basen/basen_instructor
  * dla terminów, których moment decyzji (początek H1 − basen_rezygnacja_za_darmo h,
  * w praktyce 15:00 dnia poprzedniego) już minął, a decyzji jeszcze nie ma.
  *
- * Rusza: wynik ≥ 0, albo strata ≤ basen_max_strata_terminu i wynik netto sezonu po
- * niej ≥ −basen_budzet_sezonu. Inaczej termin jest odwoływany (zwrot wejść, mail).
+ * Reguła: sessionLight — min. basen_min_wejsc wejść H1+H2 (bezpiecznik) i wynik ≥ 0 albo
+ * strata ≤ basen_max_strata_terminu + basen_nadwyzka_procent % nadwyżki sezonu, przy wyniku
+ * sezonu po niej ≥ −basen_budzet_sezonu. Inaczej termin jest odwoływany (zwrot wejść, mail). Termin uruchomiony ręcznie przez opiekuna ma już decyzję
+ * i jest pomijany.
  * Termin z pulą kursancką zawsze rusza — opłacają go zajęcia kursu, nie wejścia.
  * Przy okazji wygasza listy rezerwowe minionych terminów.
  */
@@ -31,7 +33,7 @@ export const basenDecideSessionsTask: ServiceTask<Record<string, never>> = {
     const vars = await getBasenVars(db);
     const today = todayIso();
     const now = Date.now();
-    const fv = {koszt_terminu: vars.basen_koszt_terminu, max_strata_terminu: vars.basen_max_strata_terminu, budzet_sezonu: vars.basen_budzet_sezonu};
+    const fv = financeVars(vars);
 
     const isDue = (s: any) => s.date >= today && !s.decision && !isSessionCancelled(s) &&
       sessionDecisionMs(s, vars.basen_okno_anulowania_h) > 0 && now >= sessionDecisionMs(s, vars.basen_okno_anulowania_h);
@@ -50,7 +52,7 @@ export const basenDecideSessionsTask: ServiceTask<Record<string, never>> = {
       if (!row) break;
 
       const isKurs = Object.values(s.slots || {}).some((sl) => sl?.reservedSpots?.restrictedToKursant === true);
-      const light = isKurs ? "green" : sessionLight(row.resultPln, summary.netPln, fv);
+      const light = isKurs ? "green" : sessionLight(row.resultPln, summary.netPln, fv, row.zapisy);
       const decision: BasenSessionDecision = {
         status: light === "red" ? "cancelled" : "confirmed",
         at: admin.firestore.FieldValue.serverTimestamp(),

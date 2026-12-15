@@ -7,7 +7,7 @@
 import {describe, it, expect} from "vitest";
 import {FakeFirestore} from "./helpers/fake_firestore";
 import {
-  addDaysIso, enrollmentIsPaid, nextEntryValuePln, seasonOf, sessionLight, sessionMoney, warsawLocalMs, warsawTodayIso,
+  addDaysIso, enrollmentIsPaid, nextEntryValuePln, seasonOf, sessionLight, sessionLossLimit, sessionMoney, warsawLocalMs, warsawTodayIso,
 } from "../src/modules/basen/basen_finance";
 import {
   cancelEnrollment, cancelSession, enrollInSlot, getBasenVars, joinWaitlist, sessionDecisionMs,
@@ -16,7 +16,7 @@ import {computeSeason, finalizePastSessions, loadSeasonEnrollments} from "../src
 import {priceProduct} from "../src/modules/basen/basen_godziny_service";
 import {basenDecideSessionsTask} from "../src/service/tasks/basenDecideSessions";
 
-const FV = {koszt_terminu: 350, max_strata_terminu: 105, budzet_sezonu: 2000};
+const FV = {koszt_terminu: 350, max_strata_terminu: 105, budzet_sezonu: 2000, nadwyzka_procent: 10, min_wejsc: 8};
 
 describe("czas warszawski i sezon", () => {
   it("21:00 w listopadzie = 20:00 UTC; decyzja 30 h przed = 15:00 dnia poprzedniego", () => {
@@ -72,15 +72,32 @@ describe("wynik terminu i reguła uruchomienia", () => {
   it("10 wejść × 35 zł = 0 zł → 🟢; strata 105 zł → 🟡; 106 zł → 🔴; budżet wyczerpany → 🔴", () => {
     const ten = Array.from({length: 10}, () => ({sessionId: "s", slot: "H1", type: "regular", status: "active", valuePln: 35}));
     expect(sessionMoney(ten, 350)).toEqual({entries: 10, valuePln: 350, costPln: 350, resultPln: 0});
-    expect(sessionLight(0, 0, FV)).toBe("green");
-    expect(sessionLight(-105, 0, FV)).toBe("yellow");
-    expect(sessionLight(-106, 0, FV)).toBe("red");
-    expect(sessionLight(-50, -1960, FV)).toBe("red");
-    expect(sessionLight(-50, -1950, FV)).toBe("yellow");
+    expect(sessionLight(0, 0, FV, 10)).toBe("green");
+    expect(sessionLight(-105, 0, FV, 10)).toBe("yellow");
+    expect(sessionLight(-106, 0, FV, 10)).toBe("red");
+    expect(sessionLight(-106, -500, FV, 10)).toBe("red");
+    expect(sessionLight(-50, -1960, FV, 10)).toBe("red");
+    expect(sessionLight(-50, -1950, FV, 10)).toBe("yellow");
+  });
+
+  it("bezpiecznik: poniżej 8 wejść automat nie uruchamia, nawet bez straty i przy nadwyżce", () => {
+    expect(sessionLight(0, 5000, FV, 7)).toBe("red");
+    expect(sessionLight(-350, 5000, FV, 0)).toBe("red");
+    expect(sessionLight(0, 0, FV, 8)).toBe("green");
+  });
+
+  it("nadwyżka: limit straty = 105 zł + 10% nadwyżki sezonu (15.12.2026)", () => {
+    expect(sessionLossLimit(784, FV)).toBe(183.4);
+    expect(sessionLossLimit(-300, FV)).toBe(105);
+    // 15.12.2026: 9 wejść, wynik −178,50, sezon +784 → rusza; 17.12: wynik −276,50 → nie.
+    expect(sessionLight(-178.5, 784, FV, 9)).toBe("yellow");
+    expect(sessionLight(-276.5, 784, FV, 7)).toBe("red");
+    expect(sessionLight(-276.5, 784, FV, 9)).toBe("red");
+    expect(sessionLight(-178.5, 0, FV, 9)).toBe("red");
   });
 
   it("12 zapisów z karnetu 10 (24,50 zł) mieści się w limicie straty", () => {
-    expect(sessionLight(12 * 24.5 - 350, 0, FV)).toBe("yellow");
+    expect(sessionLight(12 * 24.5 - 350, 0, FV, 12)).toBe("yellow");
   });
 });
 
@@ -177,11 +194,12 @@ describe("limit terminów naprzód (regulamin § 4 pkt 2)", () => {
 describe("decyzja o terminie (basen.decideSessions)", () => {
   const ctx = (db: any) => ({firestore: db, now: new Date(), dryRun: false, logger: {info: () => undefined, warn: () => undefined, error: () => undefined}} as any);
 
-  it("za mało zapisów → odwołany z powodem 'frekwencja' i mailem; dość zapisów → potwierdzony", async () => {
+  it("za mało zapisów → odwołany z powodem 'frekwencja' i mailem (także przy nadwyżce sezonu)", async () => {
     const d1 = tomorrow();
     const d2 = addDaysIso(d1, 0);
+    const past = addDaysIso(d1, -2);
     const db = new FakeFirestore({
-      basen_sessions: [session(d1, {slots: {
+      basen_sessions: [session(past, {final: {zapisyH1: 20, zapisyH2: 0, sauna: 0, entries: 20, valuePln: 2000, costPln: 350, resultPln: 1650}}), session(d1, {slots: {
         H1: {timeStart: "23:00", timeEnd: "23:00", capacity: 10, enrolledCount: 0, status: "open"},
         H2: {timeStart: "23:45", timeEnd: "23:45", capacity: 10, enrolledCount: 0, status: "open"},
       }})],
